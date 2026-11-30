@@ -13,13 +13,6 @@
       "url": "https://x.com/deepseek_ai/status/2121247896918253875",
       "source": "trending",
       "date": "2026-11-16"
-    },
-    {
-      "id": "gemini-4-neon",
-      "title": "Gemini 4 Neon (Google DeepMind: agent-grade model, 1M context; Gemini API now returns document/audio/video function results natively)",
-      "url": "https://x.com/googledevs/status/2125670791333515611",
-      "source": "trending",
-      "date": "2026-11-30"
     }
   ],
   "approved": [
@@ -124,7 +117,7 @@
     },
     {
       "id": "vercel-ui-sdk",
-      "title": "UI SDK (Vercel × shadcn: 50+ agent-composable UI behaviors across React/Vue/Svelte/Solid/Web Components, WebMCP built in)",
+      "title": "UI SDK (Vercel \u00d7 shadcn: 50+ agent-composable UI behaviors across React/Vue/Svelte/Solid/Web Components, WebMCP built in)",
       "url": "https://x.com/vercel/status/2120950020249895314",
       "source": "trending",
       "date": "2026-11-13",
@@ -175,6 +168,15 @@
       "date": "2026-11-27",
       "approved": "2026-11-27",
       "slug": "psychoscript-approval-runner"
+    },
+    {
+      "id": "gemini-4-neon",
+      "title": "Gemini 4 Neon (Google DeepMind: agent-grade model, 1M context; Gemini API now returns document/audio/video function results natively)",
+      "url": "https://x.com/googledevs/status/2125670791333515611",
+      "source": "trending",
+      "date": "2026-11-30",
+      "approved": "2026-11-30",
+      "slug": "neon-clip-detective"
     }
   ],
   "skipped": []
