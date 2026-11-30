@@ -1,0 +1,85 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+2 0 obj
+<< /Length 357 >>
+stream
+0.12 0.14 0.13 rg 0 0 612 792 re f
+0.85 0.95 0.88 rg
+BT /F1 28 Tf 48 720 Td (Clip Detective) Tj ET
+0.7 0.8 0.74 rg
+BT /F1 16 Tf 48 680 Td (Agenda) Tj ET
+BT /F1 14 Tf 48 640 Td (1. Open the briefing) Tj ET
+BT /F1 14 Tf 48 610 Td (2. Chart) Tj ET
+BT /F1 14 Tf 48 580 Td (3. Close) Tj ET
+0.55 0.62 0.58 rg
+BT /F1 12 Tf 48 520 Td (No chart on this page.) Tj ET
+
+endstream
+endobj
+3 0 obj
+<< /Length 442 >>
+stream
+0.12 0.14 0.13 rg 0 0 612 792 re f
+0.85 0.95 0.88 rg
+BT /F1 26 Tf 48 730 Td (Revenue chart) Tj ET
+0.72 0.95 0.35 rg
+70 220 70 140 re f
+170 220 70 220 re f
+270 220 70 110 re f
+370 220 70 280 re f
+0.75 0.82 0.76 rg
+48 200 420 2 re f
+BT /F1 12 Tf 84 170 Td (Q1) Tj ET
+BT /F1 12 Tf 184 170 Td (Q2) Tj ET
+BT /F1 12 Tf 284 170 Td (Q3) Tj ET
+BT /F1 12 Tf 384 170 Td (Q4) Tj ET
+0.7 0.8 0.74 rg
+BT /F1 12 Tf 48 120 Td (This is the chart slide.) Tj ET
+
+endstream
+endobj
+4 0 obj
+<< /Length 227 >>
+stream
+0.12 0.14 0.13 rg 0 0 612 792 re f
+0.85 0.95 0.88 rg
+BT /F1 26 Tf 48 720 Td (Notes) Tj ET
+0.7 0.8 0.74 rg
+BT /F1 14 Tf 48 670 Td (No chart on this page.) Tj ET
+BT /F1 14 Tf 48 640 Td (The chart is on the previous slide.) Tj ET
+
+endstream
+endobj
+5 0 obj
+<< /Type /Page /Parent 8 0 R /MediaBox [0 0 612 792] /Contents 2 0 R /Resources << /Font << /F1 1 0 R >> >> >>
+endobj
+6 0 obj
+<< /Type /Page /Parent 8 0 R /MediaBox [0 0 612 792] /Contents 3 0 R /Resources << /Font << /F1 1 0 R >> >> >>
+endobj
+7 0 obj
+<< /Type /Page /Parent 8 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 1 0 R >> >> >>
+endobj
+8 0 obj
+<< /Type /Pages /Kids [5 0 R 6 0 R 7 0 R] /Count 3 >>
+endobj
+9 0 obj
+<< /Type /Catalog /Pages 8 0 R >>
+endobj
+xref
+0 10
+0000000000 65535 f 
+0000000009 00000 n 
+0000000079 00000 n 
+0000000487 00000 n 
+0000000980 00000 n 
+0000001258 00000 n 
+0000001384 00000 n 
+0000001510 00000 n 
+0000001636 00000 n 
+0000001705 00000 n 
+trailer << /Size 10 /Root 9 0 R >>
+startxref
+1754
+%%EOF
