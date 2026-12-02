@@ -13,6 +13,13 @@
       "url": "https://x.com/deepseek_ai/status/2121247896918253875",
       "source": "trending",
       "date": "2026-11-16"
+    },
+    {
+      "id": "amazon-ergo",
+      "title": "Amazon Ergo (Amazon open-weights 1.1T MoE, 55B active, 1M context; software engineering + agentic workflows; Bedrock $1/$3 per M tokens, also on OpenRouter)",
+      "url": "https://x.com/JeffBezos/status/2127828099622695164",
+      "source": "trending",
+      "date": "2026-12-02"
     }
   ],
   "approved": [
@@ -117,7 +124,7 @@
     },
     {
       "id": "vercel-ui-sdk",
-      "title": "UI SDK (Vercel \u00d7 shadcn: 50+ agent-composable UI behaviors across React/Vue/Svelte/Solid/Web Components, WebMCP built in)",
+      "title": "UI SDK (Vercel × shadcn: 50+ agent-composable UI behaviors across React/Vue/Svelte/Solid/Web Components, WebMCP built in)",
       "url": "https://x.com/vercel/status/2120950020249895314",
       "source": "trending",
       "date": "2026-11-13",
