@@ -31,4 +31,4 @@ bun install && bun run dev
 | OCRia Table Lens | [OCRia-1, @jerryjliu0](https://x.com/jerryjliu0/status/2125266115874144473) | https://github.com/AseemWangoo/x-bookmark-demos/pull/17 |
 | Psychoscript Approval Runner | [Psychoscript, @opencode](https://x.com/opencode/status/2125702030832349374) | https://github.com/AseemWangoo/x-bookmark-demos/pull/18 |
 | Neon Clip Detective | [Gemini 4 Neon, @googledevs](https://x.com/googledevs/status/2125670791333515611) | https://github.com/AseemWangoo/x-bookmark-demos/pull/19 |
-| Ergo Fix Loop | [Amazon Ergo, @JeffBezos](https://x.com/JeffBezos/status/2127828099622695164) | |
+| Ergo Fix Loop | [Amazon Ergo, @JeffBezos](https://x.com/JeffBezos/status/2127828099622695164) | https://github.com/AseemWangoo/x-bookmark-demos/pull/20 |
