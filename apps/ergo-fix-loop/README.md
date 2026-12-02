@@ -35,7 +35,7 @@ Each step's tokens/sec, token counts, and wall time are **fixture numbers labele
 
 ## Sandbox
 
-Tests run as `bun test solution.test.ts` in a new temp directory that contains only `solution.ts` and `solution.test.ts`. The child gets an allowlisted environment (`PATH`, `HOME`, locale, and the temp dir). It does not inherit `OPENROUTER_API_KEY`, AWS tokens, or proxy variables. The process is killed at 8 seconds.
+Tests run as `bun test solution.test.ts` in a new temp directory that contains only `solution.ts` and `solution.test.ts`. The child gets an allowlisted environment (`PATH`, `HOME`, locale, and the temp dir). It does not inherit `OPENROUTER_API_KEY`, AWS tokens, or proxy variables. At 8 seconds the process group, including grandchildren, is killed and the output reads are cancelled.
 
 This is **best-effort isolation**. It is not a VM, a seccomp jail, or a network namespace. A hostile test can still open a socket. The server does not `eval` model output. The only command it runs is that `bun test` invocation.
 

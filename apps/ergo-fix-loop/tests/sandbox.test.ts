@@ -19,18 +19,21 @@ describe("sandbox", () => {
   });
 
   test("a hard timeout kills a long test", async () => {
+    const started = performance.now();
     const result = await runSandbox({
       source: "export const ready = true;\n",
-      tests: `import { expect, test } from "bun:test";
+      tests: `import { test } from "bun:test";
 test("hangs", async () => {
-  await Bun.sleep(8_000);
-  expect(true).toBe(true);
+  const child = Bun.spawn(["sleep", "30"], { stdin: "ignore", stdout: "inherit", stderr: "inherit" });
+  await Promise.all([Bun.sleep(30_000), child.exited]);
 });
 `,
       timeoutMs: 700,
     });
+    const elapsed = performance.now() - started;
     expect(result.timedOut).toBe(true);
     expect(result.passed).toBe(false);
+    expect(elapsed).toBeLessThan(2_000);
   });
 
   test("the child cannot see OPENROUTER_API_KEY", async () => {
