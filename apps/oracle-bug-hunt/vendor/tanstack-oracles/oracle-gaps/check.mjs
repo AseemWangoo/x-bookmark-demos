@@ -1,0 +1,3185 @@
+// One gap check over a package, cold or through the daemon (index.mjs,
+// daemon.mjs).
+//
+// With `--diff-base <rev>`, the mutant phase judges only the mutants on lines
+// changed since `<rev>` (law 16 of the end-to-end oracle, which states the
+// rule); the run is partial, and says so (report.mjs `diffNote`).
+//
+// The evidence of a check is a set of units. A unit is one Vitest run of one
+// test file under one mutant spec: an unmutated pass, an operator mutant, or
+// an authored patch. Its result is plain data, the outcomes of its tests,
+// their errors, its capture rows, and the modules it imported, so the
+// classification (`outcomeOf` and the mutant loop) is a pure function of the
+// units, the ownership, and the options. A cold run computes every unit. The
+// daemon keeps each unit in its evidence store with the hash of every module
+// the run imported, as Vitest reports them, and of what was served for each
+// instrumented or patched source; a stored unit is reused only while every
+// one of those hashes is unchanged. So a check through the daemon reports
+// what a cold run reports (the CLI oracle's law 9). Not covered: a file a
+// test reads through `fs`, an environment variable other than the seed, and
+// a new file that changes how an unchanged import resolves.
+//
+// A unit's identity also carries the global inputs: this CLI's own files,
+// the harness, the Vite config and the files it loads, the package's
+// manifest and the lockfile, the Node version, and the options that change a
+// run (the seed, the test timeout, and bail).
+import { spawn, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import {
+  appendFileSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  promises,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
+import { createRequire, isBuiltin, syncBuiltinESMExports } from 'node:module'
+import { constants, hostname } from 'node:os'
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  relative as relativePath,
+} from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { applyAuthored, loadAuthored } from './authored.mjs'
+import {
+  authoredKey,
+  diffNote,
+  gapsOf,
+  keyAndSelect,
+  renderReport,
+  renderStdout,
+} from './report.mjs'
+import {
+  baselineLines,
+  blockedLines,
+  escapeControls,
+  gapLine,
+  progressLine,
+  streamLine,
+  verdictLine,
+  testNamesOf,
+} from './stream.mjs'
+import { analyze, isRunnerCopy } from './analysis.mjs'
+import { instrument } from './schemata.mjs'
+import { Refusal } from './ending.mjs'
+import {
+  baseOf,
+  isWithin,
+  posix,
+  writeWhole,
+  realPathOf,
+  relativeWithin,
+  removeSession,
+  sessionDirOf,
+  specifierOf,
+} from './paths.mjs'
+import { stateDirOf } from './evidence.mjs'
+import {
+  baselineOf,
+  blockedOr,
+  blockersOf,
+  judgeAuthored,
+  judgeMutant,
+  judgeOrdinary,
+  needsOrdinary,
+  outcomeOf,
+  passOf,
+  reproducibleRoutes,
+  targetsOf,
+} from './classify.mjs'
+
+const here = dirname(fileURLToPath(import.meta.url))
+const sha1 = (text) => createHash(`sha1`).update(text).digest(`hex`)
+// How long a copy may sit idle, by state, before it is cut off as no progress
+// (capture-setup.mjs). The longest idle stretch measured in correct
+// tests was 51 ms (79,180 test runs, 2026-11-07), so this is ten times that.
+const IDLE_MS = 500
+// The test a spin or no progress ended, from its cut row (capture-setup.mjs),
+// with the route it registered, under its original file's key (`map`): the
+// built-in law (bounded work or no progress) judges it on that route (M,
+// 2026-11-16, "Spin, no progress and the work budget are kills"). The row
+// also says whether the test had read the clock by then, which the check's
+// count-only rule reads for a spin (`countOnly`).
+const cutVerdicts = (row, map = (key) => key) => [
+  {
+    key: row?.key && map(row.key),
+    test: row?.key && map(row.key).split(` > `).slice(1).join(` > `),
+    route: row?.route,
+    ...(row?.clocked ? { clocked: true } : {}),
+  },
+]
+// The verdicts a copy wrote before it was cut (capture-setup.mjs recordVerdict,
+// an `early` row). A cut never erases them: a verdict on a reproducible route
+// is a kill (register C 2026-11-24, "A verdict before a cut still kills").
+// That holds for any cut, a count's too, but only for a verdict before it: a
+// copy's rows after its spin row (a test that caught the budget's throw and
+// went on) come after its cut.
+function earlyVerdictsOf(capture, belongs = () => true) {
+  if (!existsSync(capture)) return []
+  const spun = new Set()
+  const early = []
+  for (const line of captureLines(capture, { partial: true })) {
+    if (!line.includes(`"early":true`) && !line.includes(`"spin":true`))
+      continue
+    const row = JSON.parse(line)
+    if (row.spin) spun.add(row.file)
+    else if (row.early && !spun.has(row.file) && belongs(row))
+      early.push({
+        test: row.key.split(` > `).slice(1).join(` > `),
+        ...row.verdict,
+      })
+  }
+  return early
+}
+// The least call budget a copy gets (capture-setup.mjs): mutation-helper calls
+// in one test before it counts as a loop that never ends. A file's budget is
+// a hundred times the most calls any of its unmutated tests made, if more.
+const CALL_FLOOR = 100_000
+// The least work (site evaluations) a mutant's copies may do together: the
+// larger of this and ten times their owner files' unmutated work (`workBudgetOf`).
+// It is the call floor: two copies that each stay inside their own call budget
+// can pass it together.
+const WORK_FLOOR = CALL_FLOOR
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+/** The host that a session directory names, if it names one. */
+function sessionHostOf(dir) {
+  try {
+    return readFileSync(join(dir, `host`), `utf8`)
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Serves a copy of a test file (runBatch) to Vitest's own read of it. Each
+ * copy exists only in memory, and Vitest reads every test file in its main
+ * process to find its per-file pragmas (`@vitest-environment`,
+ * `@module-tag`; cli-api's `promises.readFile(filepath)`, which gives "" for
+ * a file that is not there), so a copy would run in the config's default
+ * environment instead of its file's. The wrapper's plugin serves the copy to
+ * Vite, by the absolute path that Vitest imports it by: no plugin resolves a
+ * copy, since Vite would name a resolved copy from its root, the config's
+ * test root, and import it again by that name (issue #101). The read of a
+ * copy's path returns its text; any other read is Node's own.
+ */
+let copiesServed = false
+function serveCopies() {
+  if (copiesServed) return
+  copiesServed = true
+  const readFile = promises.readFile
+  promises.readFile = function (path, options, ...rest) {
+    const text =
+      typeof path === `string`
+        ? globalThis.__oracleGapsCopies?.get(posix(path))
+        : undefined
+    if (text === undefined) return readFile.call(this, path, options, ...rest)
+    const encoded =
+      typeof options === `string` || typeof options?.encoding === `string`
+    return Promise.resolve(encoded ? text : Buffer.from(text))
+  }
+  // The named exports of `node:fs/promises`, which Vitest imports too.
+  syncBuiltinESMExports()
+}
+
+// This CLI's own code and the framework it reads. They are part of the run
+// identity and of every unit's identity.
+const ownFiles = [
+  `index.mjs`,
+  `args.mjs`,
+  `check.mjs`,
+  `analysis.mjs`,
+  `classify.mjs`,
+  `schemata.mjs`,
+  `owners.mjs`,
+  `report.mjs`,
+  `stream.mjs`,
+  `authored.mjs`,
+  `capture-setup.mjs`,
+  `paths.mjs`,
+  `evidence.mjs`,
+  `daemon.mjs`,
+  `ending.mjs`,
+  `../src/oracle-property.ts`,
+].map((file) => join(here, file))
+
+// Temporary profiling: with ORACLE_GAPS_PROFILE set, each phase and each
+// run appends one JSON line to <out>/profile.jsonl.
+let profileFile
+const span = (kind, started, fields = {}) => {
+  if (!profileFile) return
+  appendFileSync(
+    profileFile,
+    `${JSON.stringify({ kind, ms: Date.now() - started, at: started, ...fields })}\n`,
+  )
+}
+
+/**
+ * A capture's lines. Every row ends with a newline, so text after the last
+ * newline is a row still being written. A poll of a running batch (`partial`)
+ * and a read after a cut-off, where a cancelled worker may stop mid-write, drop
+ * that fragment (issue #83). Any other read is strict: the run has finished, so
+ * a fragment is an internal error, not a row to skip.
+ */
+function captureLines(capture, { partial = false } = {}) {
+  const text = readFileSync(capture, `utf8`)
+  const end = text.lastIndexOf(`\n`) + 1
+  if (!partial && end !== text.length)
+    throw new Error(
+      `the capture ${capture} ends in a row with no newline after its run finished`,
+    )
+  return text.slice(0, end).split(`\n`).filter(Boolean)
+}
+
+/** A hash of this CLI's own code and the framework it reads. */
+export function codeIdentity() {
+  const hash = createHash(`sha1`)
+  for (const file of ownFiles)
+    hash.update(`${file}\0${existsSync(file) ? readFileSync(file) : ``}\0`)
+  return hash.digest(`hex`)
+}
+
+/** A sequencer that runs files in the order given. */
+class KeepOrder {
+  async sort(files) {
+    return files
+  }
+  async shard(files) {
+    return files
+  }
+}
+
+/** Hashes of files by content, memoized by size and modification time. */
+function fileHashes() {
+  const memo = new Map()
+  return (path) => {
+    let stat
+    try {
+      stat = statSync(path)
+    } catch {
+      return `missing`
+    }
+    // A test can stat or test for a directory (a fixtures folder): its input
+    // is that a directory is there, not its content (review of #55).
+    if (!stat.isFile()) return `not a file`
+    const stamp = `${stat.size}:${stat.mtimeMs}`
+    const known = memo.get(path)
+    if (known?.stamp === stamp) return known.hash
+    let hash
+    try {
+      hash = sha1(readFileSync(path))
+    } catch {
+      // Removed between the stat and the read.
+      return `missing`
+    }
+    memo.set(path, { stamp, hash })
+    return hash
+  }
+}
+
+/** The lockfile that pins the package's dependencies, if any. */
+function lockfileOf(pkg) {
+  for (let dir = pkg; ; dir = dirname(dir)) {
+    for (const name of [`pnpm-lock.yaml`, `package-lock.json`, `yarn.lock`])
+      if (existsSync(join(dir, name))) return join(dir, name)
+    if (dirname(dir) === dir) return undefined
+  }
+}
+
+/**
+ * One-file bundles of the package's workspace dependencies: the packages it
+ * reaches by name through a node_modules link to a directory outside any
+ * node_modules, and theirs in turn. Vitest otherwise fetches a dependency's
+ * built files one at a time, about 150 for a large workspace dependency, in every context.
+ * A bundle sits in the package's state in the OS temp directory
+ * (`stateDirOf`), never in the repository. Each bare import in it is left
+ * external: a workspace package's by its name, so that a dependency of a
+ * dependency loads from its own bundle, and any other's by the file it
+ * resolves to from the bundled package, so it loads as the package's own
+ * import would, wherever the bundle is. It is outside node_modules, so
+ * Vitest inlines it, and every copy evaluates it afresh after its module
+ * reset (fresh module state, law 3). Its file name carries the hash of its
+ * text, so evidence that read it is keyed by what it contains. The package
+ * under test is never bundled: its sources are the mutated ones.
+ *
+ * Only a package that the bundle can stand in for whole is bundled: one
+ * whose `exports` names a single entry, so no import can reach its modules
+ * apart from the bundle and load a second instance of them, and whose entry
+ * builds. Any other loads file by file, as Vitest loads it. A dependency's
+ * devDependencies are not followed: only the package's own tests load
+ * devDependencies.
+ */
+export async function workspaceBundles(pkg) {
+  const linked = new Map()
+  const queue = [pkg]
+  while (queue.length > 0) {
+    const dir = queue.shift()
+    const manifest = JSON.parse(readFileSync(join(dir, `package.json`), `utf8`))
+    const names = Object.keys({
+      ...manifest.dependencies,
+      ...manifest.peerDependencies,
+      ...(dir === pkg ? manifest.devDependencies : {}),
+    })
+    for (const name of names) {
+      if (linked.has(name)) continue
+      const link = join(dir, `node_modules`, name)
+      if (!existsSync(link)) continue
+      const real = realPathOf(link)
+      if (real.includes(`/node_modules/`) || real === pkg) continue
+      linked.set(name, { dir: real, from: dir })
+      queue.push(real)
+    }
+  }
+  if (linked.size === 0) return new Map()
+  const requireVite = createRequire(
+    createRequire(join(pkg, `package.json`)).resolve(`vite`),
+  )
+  const esbuild = await import(
+    pathToFileURL(requireVite.resolve(`esbuild`)).href
+  )
+  // A package's one ESM entry: its `exports` for `.`, under `import`, else
+  // `node` or `default`. A package with no `exports`, or one that also
+  // exports a subpath (other than its manifest), has none.
+  const entryOf = (dir) => {
+    const { exports } = JSON.parse(
+      readFileSync(join(dir, `package.json`), `utf8`),
+    )
+    const subpaths = Object.keys(
+      typeof exports === `object` && exports !== null ? exports : {},
+    ).filter((key) => key.startsWith(`.`))
+    if (
+      exports === undefined ||
+      subpaths.some((key) => key !== `.` && key !== `./package.json`)
+    )
+      return undefined
+    let entry = subpaths.length > 0 ? exports[`.`] : exports
+    while (entry && typeof entry === `object`)
+      entry = entry.import ?? entry.node ?? entry.default
+    return typeof entry === `string` ? join(dir, entry) : undefined
+  }
+  // A bare import's package name: its first segment, or two for a scope.
+  const packageOf = (path) =>
+    path
+      .split(`/`)
+      .slice(0, path.startsWith(`@`) ? 2 : 1)
+      .join(`/`)
+  const externals = {
+    name: `oracle-gaps-externals`,
+    setup(build) {
+      build.onResolve({ filter: /^[^./]/ }, async (args) => {
+        if (args.pluginData === externals) return undefined
+        if (isBuiltin(args.path) || linked.has(args.path))
+          return { path: args.path, external: true }
+        const found = await build.resolve(args.path, {
+          kind: args.kind,
+          resolveDir: args.resolveDir,
+          pluginData: externals,
+        })
+        return {
+          path: found.errors.length > 0 ? args.path : found.path,
+          external: true,
+        }
+      })
+    },
+  }
+  const bundles = new Map()
+  for (const [name, { dir }] of linked) {
+    const entry = entryOf(dir)
+    if (!entry) continue
+    const built = await esbuild
+      .build({
+        entryPoints: [entry],
+        absWorkingDir: dir,
+        bundle: true,
+        write: false,
+        format: `esm`,
+        platform: `node`,
+        plugins: [externals],
+        // A package's tsconfig `paths` can point a dependency at its sources;
+        // the bundle keeps every package import as the built code has it.
+        tsconfigRaw: `{}`,
+        logLevel: `silent`,
+      })
+      .catch(() => undefined)
+    if (!built) continue
+    const text = built.outputFiles[0].text
+    const out = join(
+      stateDirOf(pkg),
+      `bundles`,
+      `${packageOf(name).replace(`/`, `+`)}-${sha1(text).slice(0, 16)}.mjs`,
+    )
+    if (!existsSync(out)) {
+      mkdirSync(dirname(out), { recursive: true })
+      writeFileSync(out, text)
+    }
+    bundles.set(name, out)
+  }
+  return bundles
+}
+
+/**
+ * The config file Vitest itself loads in a package, relative to it: the
+ * first of Vitest's config names (a vitest.config first, in Vitest's
+ * extension order) in the package's directory, or, failing that, in the
+ * nearest parent directory that has one, as Vitest's own find-up does
+ * (cli-api, over `configFiles`; maintainer decision, 2026-11-11).
+ */
+function discoveredConfig(pkg) {
+  const names = [`vitest`, `vite`].flatMap((name) =>
+    [`ts`, `mts`, `cts`, `js`, `mjs`, `cjs`].map(
+      (extension) => `${name}.config.${extension}`,
+    ),
+  )
+  for (let dir = pkg; ; dir = dirname(dir)) {
+    const name = names.find((file) => existsSync(join(dir, file)))
+    if (name) return posix(relativePath(pkg, join(dir, name)))
+    if (dirname(dir) === dir) return undefined
+  }
+}
+
+/**
+ * Whether Vite loads a config file of the package as an ES module, as its
+ * `isFilePathESM` decides: `.mjs` and `.mts` are, `.cjs` and `.cts` are
+ * not, and any other extension follows the `type` of the nearest
+ * package.json.
+ */
+function isModuleConfig(pkg, config) {
+  if (/\.c[jt]s$/.test(config)) return false
+  if (/\.m[jt]s$/.test(config)) return true
+  let dir = dirname(join(pkg, config))
+  while (!existsSync(join(dir, `package.json`)) && dirname(dir) !== dir)
+    dir = dirname(dir)
+  const manifest = join(dir, `package.json`)
+  return (
+    existsSync(manifest) &&
+    JSON.parse(readFileSync(manifest, `utf8`)).type === `module`
+  )
+}
+
+/**
+ * A session over one package: the Vitest that the package resolves, and warm
+ * Vitest contexts that later checks reuse. A cold run opens a session for one
+ * check; the daemon keeps one open. `pause` is the daemon's test-only hold at
+ * a named point (daemon.mjs `pauseAt`); a cold run has none, so its check
+ * never holds (v21.2 G43).
+ */
+export async function openSession(pkg, pause = async () => {}) {
+  // The analysis reads with this CLI's own TypeScript, never the package's: a
+  // TypeScript 7 package exposes its version and no compiler API. The CLI's
+  // dependency is TypeScript 5, so a copy without the API is a broken install,
+  // refused before any work. The dependency is an npm alias, so installing
+  // this package puts no `typescript` where an adopter's tools resolve it.
+  const ts = createRequire(import.meta.url)(`typescript-for-tanstack-oracles`)
+  if (typeof ts.createSourceFile !== `function`)
+    throw new Refusal(
+      `the TypeScript this CLI depends on (${ts.version}) has no compiler API`,
+      `Reinstall @tanstack/oracles, which depends on TypeScript 5.`,
+    )
+  const requireTarget = createRequire(join(pkg, `package.json`))
+  let createVitest
+  try {
+    ;({ createVitest } = await import(
+      pathToFileURL(requireTarget.resolve(`vitest/node`)).href
+    ))
+  } catch (error) {
+    throw new Refusal(
+      `the package's Vitest failed to load: ${error?.message ?? error}`,
+      `Install a working Vitest in the package, so that vitest/node loads from it.`,
+    )
+  }
+  // Each process uses its own harness files, so a cold run beside the daemon
+  // cannot remove the daemon's.
+  // Vitest's CLI sets these before it loads a config, and a config may read
+  // them; createVitest does not.
+  process.env.TEST = `true`
+  process.env.VITEST = `true`
+  process.env.NODE_ENV ??= `test`
+  // This process's own files, in a session directory of the package, so
+  // that they resolve the package's modules, and never beside the tests,
+  // where a Vitest run started meanwhile would find them (maintainer
+  // disposition G4, 2026-11-11; the freeze's namespacing decision): the
+  // capture setup and one wrapper config per context. The session removes
+  // its directory when it closes, or when its process exits first (a stop,
+  // an error); a killed run's is removed by the next.
+  const home = sessionDirOf(pkg, process.pid)
+  // A session directory that a killed run left behind, whose
+  // process is gone, is removed now (maintainer decision, 2026-11-11). Only
+  // one of this host's (its `host` file): a process id names a process only
+  // in its own pid namespace, so a container and its host sharing the
+  // package keep each other's.
+  for (const name of readdirSync(pkg))
+    if (
+      /^\.oracle-gaps-\d+$/.test(name) &&
+      sessionHostOf(join(pkg, name)) === hostname()
+    )
+      removeSession(pkg, Number(name.slice(13)))
+  // At an exit before the session closes (a stop, an error), as when it closes.
+  const removeHome = () => removeSession(pkg, process.pid)
+  process.on(`exit`, removeHome)
+  mkdirSync(home, { recursive: true })
+  writeFileSync(join(home, `host`), hostname())
+  const harness = join(home, `capture-setup.mjs`)
+  copyFileSync(join(here, `capture-setup.mjs`), harness)
+  // The harness imports the path rule beside it (capture-setup.mjs).
+  copyFileSync(join(here, `paths.mjs`), join(home, `paths.mjs`))
+  // One wrapper config per context, over the package's own config (a path
+  // relative to the package, or undefined for none). Each serves its own
+  // context's patched sources, so authored mutants run in every context at
+  // once without one seeing another's patch. Vite bundles the package's
+  // config into the wrapper, in the wrapper's format, so a wrapper has the
+  // format Vite would load that config in: an `.mts` wrapper for an ES
+  // module config (where a top-level await works), and a `.cts` one for a
+  // CommonJS config (where `require` works).
+  const wrapperFor = (index, config) =>
+    join(
+      home,
+      `vitest-${index}.config.${config === undefined || isModuleConfig(pkg, config) ? `mts` : `cts`}`,
+    )
+  const writeWrapper = (index, config) => {
+    const wrapper = wrapperFor(index, config)
+    writeFileSync(
+      wrapper,
+      `import { realpathSync } from 'node:fs'
+import { mergeConfig } from 'vitest/config'
+// The path rule beside this wrapper, by which copies are keyed.
+import { posix } from './paths.mjs'
+${
+  config
+    ? `import * as config from ${JSON.stringify(specifierOf(home, join(pkg, config)))}
+// The package's config, read from its namespace at run time: a config with
+// no default export then fails as it fails under Vitest, when it loads, and
+// not when Vite bundles this wrapper, which esbuild reports on stderr
+// itself (a static \`config.default\` is a warning there).
+const base = Reflect.get(config, 'default')`
+    : `const base = {}`
+}
+// Vitest accepts a config object, a promise of one, or a function that
+// returns one, as Vite reads it: a function is called and awaited, anything
+// else is awaited, and what is not an object is refused.
+export default async (env) => {
+  const loaded = typeof base === 'function' ? await base(env) : await base
+  if (loaded === null || typeof loaded !== 'object')
+    throw new Error(${JSON.stringify(`${config ?? `the config`}: config must export or return an object.`)})
+  const merged = mergeConfig(loaded, {
+  plugins: [{
+    name: 'oracle-gaps-schemata',
+    enforce: 'pre',
+    // A workspace dependency loads from its one-file bundle
+    // (workspaceBundles). A copy of a test file is not resolved here, so
+    // Vite keeps the absolute path that Vitest imports it by, and \`load\`
+    // serves it.
+    resolveId(source, importer) {
+      const bundle = globalThis.__oracleGapsBundles?.get(source)
+      if (bundle !== undefined) return bundle
+      // A copy exists only in memory, so Vite would resolve its bare imports
+      // from the config root (its basedir falls back to the root when the
+      // importer is not on disk). It resolves them from the test file the copy
+      // stands for, as that file's own run does (issue #312).
+      const origin = importer && globalThis.__oracleGapsOrigins?.get(posix(importer))
+      return origin === undefined ? undefined : this.resolve(source, origin, { skipSelf: true })
+    },
+    // Each module this context transforms, so a run is stored under the
+    // text its context served, not under an edit that lands later in the
+    // run (review of #55, F1). The runner hashes it as it hashes every
+    // input (servedHash), not as another pre plugin has rewritten it (F-A).
+    transform(code, id) {
+      globalThis.__oracleGapsTransformed?.(${index}, id.split('?')[0])
+    },
+    load(id) {
+      // Vite's own asset and worker queries ('?raw', '?url', '?worker&url', ...)
+      // are loaded as written, so their module is not instrumented (a stated
+      // limit: a worker's code is not mutated). Any other query is the module
+      // itself, served instrumented under its plain id.
+      const at = id.indexOf('?')
+      if (at >= 0 && [...new URLSearchParams(id.slice(at + 1)).keys()].every((key) => ['raw', 'url', 'worker', 'sharedworker', 'inline'].includes(key))) return undefined
+      const path = at < 0 ? id : id.slice(0, at)
+      // A copy of a test file (runBatch) exists only in memory, so this
+      // plugin, which loads before the config's own, answers for it.
+      const copy = globalThis.__oracleGapsCopies?.get(posix(path))
+      if (copy !== undefined) return copy
+      // This context's authored patch, or else the instrumented source of the
+      // current check, both set by the runner in this process.
+      try {
+        const real = realpathSync(path)
+        return globalThis.__oracleGapsServe?.[${index}]?.get(real) ?? globalThis.__oracleGapsSchemata?.get(real)
+      } catch { return undefined }
+    },
+  }],
+  })
+  // The harness runs before the package's own setup files, so that it sees
+  // the worker's globals before a setup file adds to them.
+  merged.test = { ...merged.test, setupFiles: [${JSON.stringify(harness)}, ...[merged.test?.setupFiles ?? []].flat()] }
+  return merged
+}
+`,
+    )
+  }
+  globalThis.__oracleGapsServe = []
+  // Per context: the hash of each module's text when it last transformed it.
+  globalThis.__oracleGapsLoads = []
+  // The text of each copy of a test file that a batch runs, by its path.
+  globalThis.__oracleGapsCopies = new Map()
+  // The test file that each copy stands for, by the copy's path (issue #312).
+  globalThis.__oracleGapsOrigins = new Map()
+  serveCopies()
+  // Vitest resolves test-file filters and parts of its project setup against
+  // the working directory, so the runner works from the package directory.
+  process.chdir(pkg)
+  const hashOf = fileHashes()
+  // The text served for each path in the current check, and the hash each
+  // context last served, so a changed file is invalidated in the warm
+  // contexts before it is read again.
+  globalThis.__oracleGapsSchemata = new Map()
+  // A test's read of a file (`fs:<path>`) is hashed by the file's text, a
+  // module by the text that its context serves.
+  const servedHash = (path, index) => {
+    if (path.startsWith(`fs:`)) return hashOf(path.slice(3))
+    const text =
+      globalThis.__oracleGapsServe[index]?.get(path) ??
+      globalThis.__oracleGapsSchemata.get(path)
+    return text === undefined ? hashOf(path) : sha1(text)
+  }
+  // A context transformed a module (its wrapper's transform hook): the hash
+  // of what it then serves.
+  globalThis.__oracleGapsTransformed = (index, path) =>
+    (globalThis.__oracleGapsLoads[index] ??= new Map()).set(
+      path,
+      servedHash(path, index),
+    )
+  // Per context: the hash of what it last served for each path.
+  const lastServed = new Map()
+  const servedBy = (index) => {
+    if (!lastServed.has(index)) lastServed.set(index, new Map())
+    return lastServed.get(index)
+  }
+  const indexOf = new Map()
+  let contexts = []
+  let contextsKey
+  let contextsConfig
+  // The name of the seed variable that the framework reads (`${envPrefix}_SEED`),
+  // set by each check and carried in each run's state (capture-setup.mjs).
+  let seedVariable = `ORACLE_SEED`
+  // The probe-only sites (each one's number), set by each check and carried
+  // in each run's state: probe code is never work (maintainer decision,
+  // 2026-11-16), so the capture counts no call there (capture-setup.mjs).
+  let probeSites = []
+  const contextSpecs = new Map()
+  let runCounter = 0
+  // The retention test hook (retention-hook.mjs, README "Test hooks"): loaded
+  // only when one of its variables is set, so a normal run never loads it.
+  const hook =
+    process.env.ORACLE_GAPS_TEST_RETENTION ||
+    process.env.ORACLE_GAPS_TEST_REJECT_BATCH
+      ? (await import(`./retention-hook.mjs`)).retentionHook({
+          live: () => contexts,
+          indexOf,
+          contextSpecs,
+        })
+      : undefined
+
+  // A context loads the package's own config through its wrapper, so an
+  // error there is the author's: the run refuses, naming the config file
+  // where the error names the wrapper.
+  const fromConfig = (index, config, loading) =>
+    loading.catch((error) => {
+      const name = config ?? `the default Vitest config`
+      const wrapper = wrapperFor(index, config)
+      throw new Refusal(
+        `the package's Vitest config (${name}) failed to load: ${String(
+          error?.message ?? error,
+        )
+          .replaceAll(wrapper, config === undefined ? name : join(pkg, config))
+          .replaceAll(basename(wrapper), name)}`,
+        `Fix the error that the message names in ${name}, then run the check again.`,
+      )
+    })
+  // Each warm context is a Vitest instance, and each listens on the process
+  // (SIGINT, SIGTERM, exit, and unhandledRejection) until it closes. Those
+  // listeners are owned, not leaked: the process's limit grows by one for
+  // each open context and shrinks when it closes, so more than ten contexts
+  // print no MaxListenersExceededWarning. A limit of 0 is no limit.
+  const allowListeners = (count) => {
+    const limit = process.getMaxListeners()
+    if (limit > 0) process.setMaxListeners(limit + count)
+  }
+  const closeContext = (context) =>
+    context.close().finally(() => allowListeners(-1))
+  // Vite's logger, writing each message as `oracle-gaps: note vite: …`.
+  const viteNote = (message) => {
+    for (const line of String(message)
+      .replace(/\x1b\[[0-9;]*m/g, ``)
+      .split(`\n`))
+      if (line.trim() !== ``) pulse.log(streamLine(`note`, `vite: ${line}`))
+  }
+  const viteNotes = {
+    hasWarned: false,
+    info: () => {},
+    warn: viteNote,
+    warnOnce: viteNote,
+    error: viteNote,
+    clearScreen: () => {},
+    hasErrorLogged: () => false,
+  }
+  // Whether the config's own text parses, by the esbuild that Vite bundles
+  // configs with, with its messages silenced: a syntax error rejects with
+  // its first error. A Vite that does not load is the context's to report.
+  async function configParses(config) {
+    // The esbuild of the Vite that the package's Vitest loads.
+    let esbuild
+    try {
+      const requireVite = createRequire(
+        createRequire(requireTarget.resolve(`vitest/node`)).resolve(`vite`),
+      )
+      esbuild = await import(pathToFileURL(requireVite.resolve(`esbuild`)).href)
+    } catch {
+      return
+    }
+    try {
+      await esbuild.transform(readFileSync(join(pkg, config), `utf8`), {
+        loader: /\.[cm]?ts$/.test(config) ? `ts` : `js`,
+        logLevel: `silent`,
+        sourcefile: config,
+      })
+    } catch (error) {
+      const first = error?.errors?.[0]
+      throw new Error(
+        first
+          ? `${config}:${first.location?.line}:${first.location?.column}: ${first.text}`
+          : String(error?.message ?? error),
+      )
+    }
+  }
+  // A test-only hook for the CLI's own oracle, not for users
+  // (ORACLE_GAPS_TEST_WARM_PROBE, a marker's path):
+  // the first warm-up stands still as a config load can, on a service in
+  // the run's process group, which a stop signal ends (as it ends the
+  // esbuild service that bundles a config), while a handler that exits
+  // 200 ms after the signal holds the process (as Vitest's does). It marks
+  // the path when it starts, so the oracle sends its signal then.
+  let warmProbed = false
+  async function warmProbe() {
+    const marker = process.env.ORACLE_GAPS_TEST_WARM_PROBE
+    if (!marker || warmProbed) return
+    warmProbed = true
+    const exitLater = (signal) =>
+      setTimeout(() => process.exit(128 + constants.signals[signal]), 200)
+    process.once(`SIGINT`, exitLater)
+    process.once(`SIGTERM`, exitLater)
+    const service = spawn(
+      process.execPath,
+      [`-e`, `setInterval(() => {}, 1000)`],
+      { stdio: `ignore` },
+    )
+    // The service's pid is the marker's text: a test that stops the service
+    // by name (#139) reads it.
+    writeFileSync(marker, String(service.pid))
+    await new Promise((resolve) => service.on(`exit`, resolve))
+    throw new Error(`The service was stopped`)
+  }
+  async function warmContext(settings, index) {
+    await fromConfig(index, settings.config, warmProbe())
+    writeWrapper(index, settings.config)
+    // A context that fails to open gives its listener allowance back: one
+    // that never opened, at once, and one that opened, when it closes.
+    allowListeners(1)
+    const context = await fromConfig(
+      index,
+      settings.config,
+      createVitest(
+        `test`,
+        {
+          root: pkg,
+          config: wrapperFor(index, settings.config),
+          watch: false,
+          maxWorkers: 1,
+          // Every test in a file runs, so a kill is attributed to each route
+          // that produces it (see routeOf). A property still stops at its first
+          // failure.
+          bail: settings.bail,
+          testTimeout: settings.testTimeout,
+          hookTimeout: settings.testTimeout,
+          teardownTimeout: settings.testTimeout,
+          typecheck: { enabled: false },
+          coverage: { enabled: false },
+          // Vitest 5 caches transformed modules on disk by default, keyed by
+          // the file, not by what this runner's plugin serves for it, so a
+          // patched or instrumented source could come back as an earlier text.
+          // Vitest 4 caches nothing unless asked.
+          fsModuleCache: false,
+          // Every module each test file imports, which a unit records as its
+          // inputs.
+          experimental: { importDurations: { limit: 1_000_000 } },
+          // A batch runs copies of test files in one worker, sharing its
+          // environment (runBatch), in the order given, so a hang is attributed
+          // to the copy that was running.
+          isolate: false,
+          // Worker threads start much faster than child processes, and each
+          // batch starts one (`--pool`; see args.mjs).
+          pool: settings.pool,
+          sequence: { sequencer: KeepOrder },
+          reporters: [{}],
+        },
+        // Vite's own messages, such as a config that fails to load, as notes
+        // of the stream (stream.mjs), so that every line the run writes has
+        // the stream's prefix.
+        { customLogger: viteNotes },
+      ).catch((error) => {
+        allowListeners(-1)
+        throw error
+      }),
+    )
+    // Vitest 3 calls this step `init`; Vitest 4 renamed it `standalone`.
+    await fromConfig(
+      index,
+      settings.config,
+      context.standalone ? context.standalone() : context.init(),
+    ).catch(async (error) => {
+      await closeContext(context).catch(() => undefined)
+      throw error
+    })
+    // Each project of a `test.projects` config has its own environment and
+    // setup files, which the runner's copies would not run under, so every
+    // mutant would read as unreached. The run refuses instead.
+    if (
+      context.projects.some((project) => project !== context.getRootProject())
+    ) {
+      await closeContext(context)
+      throw new Refusal(
+        `the package's Vitest config defines test.projects, which the gap report does not run`,
+        `Run the gap report on a package whose Vitest config has no test.projects.`,
+      )
+    }
+    lastServed.delete(index)
+    return context
+  }
+  // A warm context caches the test files it found; a file added since the last check, such as a new oracle
+  // file, appears only after the cache is cleared. Returns the context's specs (registered by the caller).
+  async function specsOf(context) {
+    context.clearSpecificationsCache?.()
+    const map = new Map()
+    for (const spec of await context.globTestSpecifications()) {
+      if (isRunnerCopy(spec.moduleId)) continue
+      map.set(spec.moduleId, [...(map.get(spec.moduleId) ?? []), spec])
+    }
+    return map
+  }
+  // A context's close, up to the backstop (60 s). A close still pending past it
+  // is a loud backstop gap (register L8), never a silent one: the caller never
+  // warms a replacement while the old context is still closing.
+  async function closeWithin(context, label) {
+    const closed = await Promise.race([
+      closeContext(context).then(
+        () => true,
+        () => true,
+      ),
+      sleep(60_000).then(() => false),
+    ])
+    if (!closed)
+      throw new Error(
+        `oracle-gaps: gap backstop: a context close (${label}) is still pending after 60 s; no replacement is warmed while it closes`,
+      )
+  }
+  async function closeContexts() {
+    await Promise.all(
+      contexts.map((context) => closeWithin(context, `end of run`)),
+    )
+    // The closed contexts leave the registry with the array: a context closed for a config change is no longer
+    // reachable through indexOf or contextSpecs (the daemon's edit sequence left them there before).
+    for (const context of contexts) {
+      indexOf.delete(context)
+      contextSpecs.delete(context)
+    }
+    contexts = []
+    lastServed.clear()
+  }
+  // This process's harness files are generated from this CLI's own files,
+  // which every key covers, and their directory names the process, so they
+  // are left out of every key and input.
+  const ownHarness = (path) => isWithin(home, path)
+  // The files the Vite config loaded, for the global key.
+  const configFiles = () =>
+    (contexts[0]?.vite?.config?.configFileDependencies ?? []).filter(
+      (path) => !ownHarness(path),
+    )
+
+  /** Invalidates every path whose served text changed since a context read it. */
+  function invalidateChanged(paths, only) {
+    for (const context of only ? [only] : contexts) {
+      const index = indexOf.get(context)
+      const served = servedBy(index)
+      for (const path of paths) {
+        const hash = servedHash(path, index)
+        if (served.get(path) === hash) continue
+        context.invalidateFile(posix(path))
+        // Its next transform records the text it then serves.
+        globalThis.__oracleGapsLoads[index]?.delete(path)
+        served.set(path, hash)
+      }
+    }
+  }
+
+  // The heartbeat (maintainer disposition G1, 2026-11-11): while one copy
+  // runs, each interval it passes prints what it runs, in which test file,
+  // and for how long, so that a long run never looks frozen. Its label is
+  // its mutant's id, an authored mutant's `authored:<id>`, or `baseline`
+  // for a run with no mutant. The interval is 30 s; the CLI's oracle
+  // shortens it (ORACLE_GAPS_HEARTBEAT_MS). Each check sets where it logs,
+  // and whom each poll of a running copy tells that the check progresses
+  // (`progress`: the daemon's beat to the CLIs that wait on it).
+  let pulse = { log: () => {}, progress: () => {}, every: 30_000 }
+  function heartbeat() {
+    let since
+    let sent = 0
+    return (label, file, started) => {
+      pulse.progress()
+      if (started !== since) {
+        since = started
+        sent = 0
+      }
+      const elapsed = Date.now() - started
+      if (Math.floor(elapsed / pulse.every) <= sent) return
+      sent = Math.floor(elapsed / pulse.every)
+      pulse.log(
+        streamLine(
+          `busy`,
+          `${label} in ${posix(relativePath(pkg, file))} for ${Math.floor(elapsed / 1000)}s`,
+        ),
+      )
+    }
+  }
+
+  // Cancels a context's run so that its close stops the workers at once.
+  // Vitest 5 stops a worker by asking it to and waits up to a minute for
+  // the answer, which a worker stuck in a synchronous loop never gives; a
+  // second cancel while the first is under way stops it by force, as a
+  // second Ctrl+C does. Vitest 4 needs only the first.
+  function forceCancel(context) {
+    context.cancelCurrentRun(`keyboard-input`).catch(() => undefined)
+    context.cancelCurrentRun(`keyboard-input`).catch(() => undefined)
+  }
+
+  /** One Vitest run of one test file, as plain data. */
+  async function runUnit(
+    context,
+    out,
+    file,
+    {
+      mutant = null,
+      seed = null,
+      limitMs,
+      select = null,
+      stopOnKill = false,
+      ignore = [],
+      callBudget = null,
+      label = `baseline`,
+    } = {},
+  ) {
+    const capture = join(out, `run-${process.pid}-${++runCounter}.jsonl`)
+    const state = {
+      // The one list of reproducible routes (classify.mjs), for the
+      // harness's stop at a first kill.
+      reproducibleRoutes: [...reproducibleRoutes],
+      mutant,
+      select,
+      capture,
+      seed,
+      seedVariable,
+      probeSites,
+      stopOnKill,
+      ignore,
+      callBudget,
+    }
+    // Vitest 3 and 4 both expose the root project's `provide`; the state file
+    // remains for setups that cannot `inject`.
+    context.getRootProject?.().provide(`oracleGaps`, state)
+    writeFileSync(join(out, `state.json`), JSON.stringify(state))
+    const started = Date.now()
+    const running = context.runTestSpecifications(
+      contextSpecs.get(context).get(file) ?? [],
+      false,
+    )
+    let timer
+    let poller
+    // A run past its call budget (capture-setup.mjs) is cut off once it has
+    // had IDLE_MS to end on its own, as in a batch.
+    const spinRow = () =>
+      existsSync(capture)
+        ? readFileSync(capture, `utf8`)
+            .split(`\n`)
+            .find((line) => line.includes(`"spin":true`))
+        : undefined
+    let spunAt
+    const beat = heartbeat()
+    // A run with no time limit (an unmutated one) only beats.
+    const result = await Promise.race([
+      running,
+      new Promise((resolve) => {
+        if (limitMs !== undefined)
+          timer = setTimeout(() => resolve(undefined), limitMs)
+        const poll = () => {
+          beat(label, file, started)
+          if (limitMs !== undefined && spinRow()) spunAt ??= Date.now()
+          if (spunAt !== undefined && Date.now() - spunAt > IDLE_MS)
+            return resolve(undefined)
+          poller = setTimeout(poll, 50)
+        }
+        poller = setTimeout(poll, 50)
+      }),
+    ])
+    clearTimeout(timer)
+    clearTimeout(poller)
+    const seconds = (Date.now() - started) / 1000
+    // A run that spun fails bounded work as it stands, even one that then
+    // ended, and names the test that ran past the budget.
+    const spun = spinRow()
+    const spunBy = spun
+      ? readFileSync(capture, `utf8`)
+          .split(`\n`)
+          .filter(Boolean)
+          .map((line) => JSON.parse(line))
+          .find((row) => row.spin)?.key
+      : undefined
+    const profiled = {
+      file: baseOf(file),
+      mutant,
+      select: select?.length ?? null,
+      limitMs,
+    }
+    if (result === undefined) {
+      // A run cut off is cancelled without waiting: a worker stuck in a
+      // synchronous loop never answers. The cancel lets the caller's
+      // replacement close the context at once, which stops the worker (a
+      // close with no cancel waits for the run).
+      running.catch(() => undefined)
+      forceCancel(context)
+      span(`run`, started, { ...profiled, timedOut: true })
+      const earlyVerdicts = earlyVerdictsOf(capture)
+      rmSync(capture, { force: true })
+      return {
+        file,
+        timedOut: true,
+        seconds,
+        cause: spun ? `spin` : `backstop`,
+        earlyVerdicts,
+        ...(spun
+          ? { builtIn: cutVerdicts(JSON.parse(spun)), spin: true, spunBy }
+          : {}),
+      }
+    }
+    // The result also lists test modules from earlier runs, with their old
+    // results. Only this run's file counts.
+    const modules = result.testModules.filter((m) => m.moduleId === file)
+    if (profileFile) {
+      const d = modules[0]?.diagnostic?.() ?? {}
+      const states = modules.flatMap((m) =>
+        [...m.children.allTests()].map((t) => t.result().state),
+      )
+      span(`run`, started, {
+        ...profiled,
+        tests: states.length,
+        ran: states.filter((x) => x !== `skipped`).length,
+        environment: Math.round(d.environmentSetupDuration ?? 0),
+        prepare: Math.round(d.prepareDuration ?? 0),
+        collect: Math.round(d.collectDuration ?? 0),
+        setup: Math.round(d.setupDuration ?? 0),
+        testsMs: Math.round(d.duration ?? 0),
+      })
+    }
+    const rows = []
+    let closing = {}
+    const earlyVerdicts = spun ? earlyVerdictsOf(capture) : []
+    if (existsSync(capture)) {
+      for (const line of readFileSync(capture, `utf8`)
+        .split(`\n`)
+        .filter(Boolean)) {
+        const row = JSON.parse(line)
+        // A closing row marks the end of a file for a batch's watchdog.
+        if (!row.closed && !row.idle && !row.spin) rows.push([row.key, row])
+        if (row.closed && row.file === file) closing = row
+      }
+      rmSync(capture)
+    }
+    // A run that spun ended, so its closing row names what it read (F-D).
+    if (spun)
+      return spunRun(
+        file,
+        seconds,
+        modules,
+        closing,
+        cutVerdicts(JSON.parse(spun)),
+        spunBy,
+        earlyVerdicts,
+      )
+    const tests = modules.flatMap((module) =>
+      [...module.children.allTests()].map((testCase) => {
+        const testResult = testCase.result()
+        return {
+          key: `${module.moduleId} > ${testCase.fullName}`,
+          fullName: testCase.fullName,
+          // The names a baseline's replay selects the test by (stream.mjs).
+          names: testNamesOf(testCase),
+          state: testResult.state,
+          // fast-check attaches the error its predicate threw as the cause.
+          message: (testResult.errors ?? [])
+            .map((error) => {
+              const cause = error.cause
+              return cause?.message
+                ? `${cause.name ?? ``}: ${cause.message}`
+                : `${error.name ?? ``}: ${error.message ?? ``}`
+            })
+            .join(`\n`),
+        }
+      }),
+    )
+    return {
+      file,
+      timedOut: false,
+      seconds,
+      // The file's own time: loading and collecting it, and its tests.
+      duration: Math.max(
+        0,
+        ...modules.map((m) => {
+          const d = m.diagnostic?.() ?? {}
+          return ((d.collectDuration ?? 0) + (d.duration ?? 0)) / 1000
+        }),
+      ),
+      setupErrors: modules.flatMap((m) =>
+        (m.errors?.() ?? []).map((error) => error.message),
+      ),
+      // Each describe whose own hook failed (a `beforeAll` or `afterAll`):
+      // its error, and the tests it holds, whose laws fail with it (review of
+      // #176, F4). A file-level hook's error is the module's, above.
+      hooks: modules.flatMap((m) =>
+        [...m.children.allSuites()].flatMap((suite) => {
+          const errors = suite.errors?.() ?? []
+          return errors.length === 0
+            ? []
+            : [
+                {
+                  error: errors[0].message,
+                  keys: [...suite.children.allTests()].map(
+                    (t) => `${m.moduleId} > ${t.fullName}`,
+                  ),
+                },
+              ]
+        }),
+      ),
+      tests,
+      unhandled: (result.unhandledErrors ?? []).map((error) =>
+        String(error?.message ?? error),
+      ),
+      rows,
+      inputs: importsOf(file, modules, closing),
+      readAt: closing.readAt,
+    }
+  }
+
+  /**
+   * The unit of a run that spun past its call budget, alone or in a batch:
+   * a timeout. It ended, so its closing row names what it read, which it is
+   * stored under (F-D).
+   */
+  function spunRun(
+    file,
+    seconds,
+    modules,
+    closing = {},
+    builtIn,
+    spunBy,
+    earlyVerdicts,
+  ) {
+    return {
+      file,
+      timedOut: true,
+      cause: `spin`,
+      builtIn,
+      // A spun copy keeps the verdicts it recorded before its spin (C
+      // 2026-11-24, "A verdict before a cut still kills").
+      earlyVerdicts,
+      spin: true,
+      spunBy,
+      seconds,
+      inputs: importsOf(file, modules, closing),
+      readAt: closing.readAt,
+    }
+  }
+
+  /**
+   * The modules a run of `file` loaded: those Vitest reports it imported,
+   * and those its copy evaluated (`loaded`, from the capture's closing row),
+   * which include a module that only a mutated branch imports at run time.
+   */
+  function importsOf(file, modules, closing = {}) {
+    return [
+      ...[
+        ...new Set([
+          file,
+          ...modules.flatMap((m) =>
+            Object.keys(m.diagnostic?.().importDurations ?? {}),
+          ),
+          ...(closing.loaded ?? []),
+        ]),
+      ].filter(
+        (path) => isAbsolute(path) && !ownHarness(path) && !isRunnerCopy(path),
+      ),
+      // The files its tests read through fs, each its own input.
+      ...Object.keys(closing.readAt ?? {}),
+    ]
+  }
+
+  /**
+   * Many units in one Vitest run. Each item runs in its own copy of its test
+   * file, next to the original so that its imports resolve. The worker keeps
+   * its environment between copies, and the capture setup gives each copy
+   * its own mutant and a fresh module registry. A copy that passes its time
+   * limit is cut off: the copies before it keep their results, it is
+   * `timedOut`, and the caller reruns the rest. Returns one unit per
+   * finished item, in order, and the index of the item that timed out.
+   */
+  let copyCounter = 0
+  let holdCounter = 0
+  async function runBatch(context, out, items, seed) {
+    const capture = join(out, `run-${process.pid}-${++runCounter}.jsonl`)
+    // The retention hook's view of this batch: its own index, and the totals
+    // before it (retention-hook.mjs).
+    const observed = hook?.begin(context)
+    // Each copy is named beside its file, so that its imports resolve as the
+    // file's do, and the wrapper's plugin serves its text: nothing is
+    // written there.
+    const copies = items.map((item) => {
+      const copy = posix(
+        join(
+          dirname(item.file),
+          `.oracle-gaps-${process.pid}-${++copyCounter}-${basename(item.file)}`,
+        ),
+      )
+      globalThis.__oracleGapsCopies.set(copy, readFileSync(item.file, `utf8`))
+      globalThis.__oracleGapsOrigins.set(copy, item.file)
+      return copy
+    })
+    // A test-only hook (ORACLE_GAPS_TEST_TORN_ROWS, a directory): this batch's
+    // watchdog counts its polls there, and its copies hold their closing rows
+    // until it has polled twice (capture-setup.mjs). Each batch has its own
+    // counter, so batches that run at once do not share one.
+    const hold = process.env.ORACLE_GAPS_TEST_TORN_ROWS
+      ? join(
+          process.env.ORACLE_GAPS_TEST_TORN_ROWS,
+          `batch-${process.pid}-${++holdCounter}`,
+        )
+      : undefined
+    if (hold !== undefined) writeWhole(`${hold}.begun`, ``)
+    const keyFor = (copy, file) => (key) =>
+      key.startsWith(`${copy} > `) ? `${file}${key.slice(copy.length)}` : key
+    // A file's test keys, named as its copy names them.
+    const inCopy = (copy, file, keys) =>
+      keys.map((key) =>
+        key.startsWith(`${file} > `) ? `${copy}${key.slice(file.length)}` : key,
+      )
+    const units = Object.fromEntries(
+      copies.map((copy, i) => [
+        copy,
+        {
+          // The original file, by which the copy's tests seed their
+          // ambient randomness, as the unmutated runs of the file do.
+          file: items[i].file,
+          mutant: items[i].mutant ?? null,
+          select: items[i].select
+            ? inCopy(copy, items[i].file, items[i].select)
+            : null,
+          stopOnKill: items[i].stopOnKill ?? false,
+          ignore: inCopy(copy, items[i].file, items[i].ignore ?? []),
+          idleMs: items[i].idleMs ?? null,
+          callBudget: items[i].callBudget ?? null,
+          idleHorizonMs: items[i].idleHorizonMs ?? null,
+        },
+      ]),
+    )
+    const state = {
+      reproducibleRoutes: [...reproducibleRoutes],
+      mutant: null,
+      select: null,
+      capture,
+      seed,
+      seedVariable,
+      probeSites,
+      units,
+      hold,
+    }
+    context.getRootProject?.().provide(`oracleGaps`, state)
+    writeFileSync(join(out, `state.json`), JSON.stringify(state))
+    const project = context.getRootProject()
+    const started = Date.now()
+    const run = context.runTestSpecifications(
+      copies.map((copy) => project.createSpecification(copy)),
+      false,
+    )
+    // Test-only fault (ORACLE_GAPS_TEST_REJECT_BATCH=<n>): the n-th batch's
+    // run rejects once its copies are in Vitest's state, as a crash would.
+    const running = hook ? hook.fault(observed, run) : run
+    // The watchdog: each copy writes a starting row when its setup runs and
+    // a closing row when it finishes, so the copy that is running is the
+    // last that started, or the one after it once that one closed. A copy
+    // whose file fails to load never closes, and its turn ends when the next
+    // one starts. A copy that passes its file's time limit is cut off.
+    // A copy that reported itself idle, or past its call budget, is cut off
+    // at once (capture-setup.mjs).
+    const idle = new Set()
+    const spun = new Set()
+    // Each cut copy's spin or idle row: the test it ended and its route.
+    const cutRows = new Map()
+    const spunBy = new Map()
+    // When each copy's spin row was first seen. The budget's throw usually
+    // ends the loop and the copy finishes on its own; a copy still running
+    // IDLE_MS after it spun swallowed the throw and is cut off.
+    const spunAt = new Map()
+    const closed = new Set()
+    // Each copy's start, as the first poll that reads its start row saw it.
+    const startedAt = new Map()
+    // The copies Vitest reports finished: passed, failed (a load failure too)
+    // or skipped. A copy that never started is not in its state yet.
+    const vitestDone = () =>
+      new Set(
+        (context.state?.getFiles() ?? [])
+          .filter((file) =>
+            [`pass`, `fail`, `skip`, `todo`].includes(file.result?.state),
+          )
+          .map((file) => file.filepath),
+      )
+    // Reads the capture's rows, then returns the copies that are still
+    // running: started, and neither closed nor finished by Vitest.
+    const readRows = () => {
+      if (!existsSync(capture)) return []
+      for (const line of captureLines(capture, { partial: true })) {
+        const row = JSON.parse(line)
+        if (row.started && !startedAt.has(row.file))
+          startedAt.set(row.file, Date.now())
+        if (row.closed) closed.add(row.file)
+        if (row.idle) {
+          idle.add(row.file)
+          cutRows.set(row.file, row)
+        }
+        if (row.spin) {
+          spun.add(row.file)
+          cutRows.set(row.file, row)
+          if (!spunAt.has(row.file)) spunAt.set(row.file, Date.now())
+        }
+      }
+      const done = vitestDone()
+      return copies.filter(
+        (copy) => startedAt.has(copy) && !closed.has(copy) && !done.has(copy),
+      )
+    }
+    let current = 0
+    // The cut that ended the running copy, if the watchdog cut it off, and how
+    // long the copy had run then.
+    let cutCause
+    let cutMs
+    const beat = heartbeat()
+    // Each poll counts itself, after it has read the capture (the hold in
+    // capture-setup.mjs waits for two of these).
+    let polls = 0
+    let timer
+    const watchdog = new Promise((resolve) => {
+      const poll = () => {
+        const running = readRows()
+        if (hold !== undefined) writeWhole(`${hold}.polls`, String(++polls))
+        // Every copy is accounted for: no copy is still running, and none
+        // can start after the run's last copy, so the watchdog is done.
+        if (
+          running.length === 0 &&
+          copies.every((copy) => closed.has(copy) || vitestDone().has(copy))
+        )
+          return
+        // Each running copy is cut by its own state: a spin past the call
+        // budget (a count), no progress (a state), then the backstop (a clock).
+        // The lowest-indexed running copy is the one reported.
+        if (running.length > 0) {
+          current = copies.indexOf(running[0])
+          beat(
+            items[current].label ?? `baseline`,
+            items[current].file,
+            startedAt.get(running[0]),
+          )
+        }
+        for (const copy of running) {
+          const i = copies.indexOf(copy)
+          const since = startedAt.get(copy)
+          if (Date.now() - (spunAt.get(copy) ?? Infinity) > IDLE_MS)
+            cutCause = `spin`
+          else if (idle.has(copy)) cutCause = `no progress`
+          else if (Date.now() - since > items[i].limitMs) cutCause = `backstop`
+          if (cutCause !== undefined) {
+            current = i
+            cutMs = Date.now() - since
+            return resolve(undefined)
+          }
+        }
+        timer = setTimeout(poll, 50)
+      }
+      timer = setTimeout(poll, 50)
+    })
+    // The race sits inside the try below, so a rejected run (a crash, not a cut) still retires its
+    // copies and writes its retention line. `raced` tells that apart from a cut, which resolves undefined.
+    let result
+    let raced = false
+    try {
+      result = await Promise.race([running, watchdog])
+      raced = true
+      clearTimeout(timer)
+      const seconds = (Date.now() - started) / 1000
+      // Each copy's rows, and the copies that skipped their tests because an
+      // earlier copy in the batch killed their mutant.
+      const skipped = new Set()
+      // Each copy's closing row: the files of the modules it evaluated, and the
+      // files it read with their hashes.
+      const closings = new Map()
+      // When each copy began, from its starting row, for the profile.
+      const startings = new Map()
+      const rowsOf = (partial) => {
+        const rows = new Map(copies.map((copy) => [copy, []]))
+        closings.clear()
+        startings.clear()
+        if (existsSync(capture))
+          for (const line of captureLines(capture, { partial })) {
+            const row = JSON.parse(line)
+            const copy = copies.find(
+              (c) =>
+                posix(row.key ?? ``).startsWith(`${c} > `) ||
+                posix(row.file ?? ``) === c,
+            )
+            if (copy && row.skipped) skipped.add(copy)
+            if (copy && row.started) startings.set(copy, row.at)
+            if (copy && row.closed) closings.set(copy, row)
+            if (copy && row.spin) {
+              spun.add(copy)
+              cutRows.set(copy, row)
+              if (row.key) spunBy.set(copy, row.key)
+            }
+            if (
+              copy &&
+              !row.closed &&
+              !row.idle &&
+              !row.spin &&
+              !row.started &&
+              !row.early
+            )
+              rows.get(copy).push(row)
+          }
+        return rows
+      }
+      const skippedUnit = (item) => ({ file: item.file, skipped: true })
+      // Each copy's own span (ORACLE_GAPS_PROFILE): from its starting row to
+      // its closing row, with the tests that ran in it. The copies of a batch
+      // run one at a time in one worker, so the spans do not overlap. A copy
+      // that started and never closed (its file failed to load, or the batch
+      // was cut off in it) has no `ms` and `closed: false`.
+      const copySpans = (rows) => {
+        if (!profileFile) return
+        copies.forEach((copy, i) => {
+          const begun = startings.get(copy)
+          if (begun === undefined) return
+          const ended = closings.get(copy)?.at
+          span(`copy`, begun, {
+            ms: ended === undefined ? null : ended - begun,
+            closed: ended !== undefined,
+            file: posix(relativePath(pkg, items[i].file)),
+            mutant: items[i].mutant ?? null,
+            label: items[i].label ?? `baseline`,
+            select: items[i].select?.length ?? null,
+            tests: rows
+              .get(copy)
+              .filter((row) => !row.background && row.state !== `skip`).length,
+            skipped: skipped.has(copy),
+          })
+        })
+      }
+      if (result === undefined) {
+        // Cancelled without waiting; the caller replaces the context (see
+        // runUnit).
+        running.catch(() => undefined)
+        forceCancel(context)
+        span(`run`, started, {
+          file: `batch`,
+          items: items.length,
+          timedOut: current,
+        })
+        // The copies before the one that hung finished: their units come
+        // from their capture rows. One that never closed failed to load, and
+        // a cut-off run does not say why, so it runs again (`undefined`).
+        // A cut-off copy may still be appending its closing row, so the last
+        // fragment is dropped (issue #83).
+        const rows = rowsOf(true)
+        // A count or state cut names the test it ended (`spunBy`): a failing
+        // law's cut blocks the mutant, whatever a later copy would kill (lawCut).
+        const cutBuiltIn =
+          cutCause === `backstop`
+            ? undefined
+            : cutVerdicts(
+                cutRows.get(copies[current]),
+                keyFor(copies[current], items[current].file),
+              )
+        copySpans(rows)
+        return {
+          units: items.slice(0, current).map((item, i) => {
+            if (!closed.has(copies[i])) return undefined
+            if (skipped.has(copies[i])) return skippedUnit(item)
+            // A copy that ran past its call budget, even one whose throw
+            // ended the loop and let it finish, fails bounded work as it
+            // stands, when its count cannot follow the clock (a count, not a
+            // clock: no confirming run).
+            if (spun.has(copies[i]))
+              return spunRun(
+                item.file,
+                seconds,
+                [],
+                closings.get(copies[i]),
+                cutVerdicts(
+                  cutRows.get(copies[i]),
+                  keyFor(copies[i], item.file),
+                ),
+                spunBy.has(copies[i])
+                  ? keyFor(copies[i], item.file)(spunBy.get(copies[i]))
+                  : undefined,
+                earlyVerdictsOf(capture, (row) =>
+                  posix(row.key ?? ``).startsWith(`${copies[i]} > `),
+                ),
+              )
+            const map = keyFor(copies[i], item.file)
+            const own = rows
+              .get(copies[i])
+              .map((row) => ({ ...row, key: map(row.key) }))
+            return {
+              file: item.file,
+              timedOut: false,
+              seconds: seconds / items.length,
+              setupErrors: [],
+              tests: own
+                .filter((row) => !row.background)
+                .map((row) => ({
+                  key: row.key,
+                  fullName: row.key.split(` > `).slice(1).join(` > `),
+                  state:
+                    row.state === `fail`
+                      ? `failed`
+                      : row.state === `skip`
+                        ? `skipped`
+                        : `passed`,
+                  message: row.message ?? ``,
+                })),
+              unhandled: [],
+              rows: own.map((row) => [row.key, row]),
+              inputs: importsOf(item.file, [], closings.get(copies[i])),
+              readAt: closings.get(copies[i])?.readAt,
+            }
+          }),
+          timedOutAt: current,
+          cause: cutCause,
+          earlyVerdicts: earlyVerdictsOf(capture, (row) =>
+            posix(row.key ?? ``).startsWith(`${copies[current]} > `),
+          ),
+          ...(cutBuiltIn
+            ? { builtIn: cutBuiltIn, spunBy: cutBuiltIn[0].key }
+            : {}),
+          cutMs,
+        }
+      }
+      // Errors outside any test cannot be attributed to one copy, so the
+      // caller runs those items alone.
+      if ((result.unhandledErrors ?? []).length > 0)
+        return { units: [], unattributed: true }
+      const rows = rowsOf(false)
+      copySpans(rows)
+      span(`run`, started, { file: `batch`, items: items.length })
+      return {
+        units: items.map((item, i) => {
+          const copy = copies[i]
+          if (skipped.has(copy)) return skippedUnit(item)
+          if (spun.has(copy))
+            return spunRun(
+              item.file,
+              seconds,
+              [],
+              closings.get(copy),
+              cutVerdicts(cutRows.get(copy), keyFor(copy, item.file)),
+              spunBy.has(copy)
+                ? keyFor(copy, item.file)(spunBy.get(copy))
+                : undefined,
+              earlyVerdictsOf(capture, (row) =>
+                posix(row.key ?? ``).startsWith(`${copy} > `),
+              ),
+            )
+          const map = keyFor(copy, item.file)
+          const modules = result.testModules.filter((m) => m.moduleId === copy)
+          return {
+            file: item.file,
+            timedOut: false,
+            seconds: Math.max(
+              0,
+              ...modules.map((m) => (m.diagnostic?.().duration ?? 0) / 1000),
+            ),
+            setupErrors: modules.flatMap((m) =>
+              (m.errors?.() ?? []).map((error) => error.message),
+            ),
+            tests: modules.flatMap((module) =>
+              [...module.children.allTests()].map((testCase) => {
+                const testResult = testCase.result()
+                return {
+                  key: map(`${module.moduleId} > ${testCase.fullName}`),
+                  fullName: testCase.fullName,
+                  state: testResult.state,
+                  message: (testResult.errors ?? [])
+                    .map((error) => {
+                      const cause = error.cause
+                      return cause?.message
+                        ? `${cause.name ?? ``}: ${cause.message}`
+                        : `${error.name ?? ``}: ${error.message ?? ``}`
+                    })
+                    .join(`\n`),
+                }
+              }),
+            ),
+            unhandled: [],
+            rows: rows
+              .get(copy)
+              .map((row) => [map(row.key), { ...row, key: map(row.key) }]),
+            inputs: importsOf(item.file, modules, closings.get(copy)),
+            readAt: closings.get(copy)?.readAt,
+          }
+        }),
+      }
+    } finally {
+      for (const copy of copies) {
+        globalThis.__oracleGapsCopies.delete(copy)
+        globalThis.__oracleGapsOrigins.delete(copy)
+      }
+      // A run cut off by a hang is still running: its worker may still send
+      // updates, so its state is not touched here. Its context is replaced
+      // by the caller (replace), which closes it and drops its state.
+      clearTimeout(timer)
+      const cut = raced && result === undefined
+      if (!cut) retireCopies(context, copies)
+      await hook?.line(context, observed, copies, cut)
+      rmSync(capture, { force: true })
+    }
+  }
+
+  /**
+   * Removes a batch's copies from Vitest's state and from Vite's module
+   * graphs once their units are plain data (the register's C entry: the gap
+   * CLI keeps no Vitest or Vite state for a mutant copy after the copy's
+   * results are plain data). Each copy is a new file. Vitest keeps its path
+   * in `filesMap` and `pathsSet`, and the file and test tasks it ran in
+   * `idMap`, and Vite keeps a module node, with its transform, per copy.
+   * Vitest's `clearFiles` replaces the path's file entry only, and leaves
+   * `pathsSet` and the test tasks, so it is not used: each entry is removed.
+   * Every map touched is guarded, and a Vitest or Vite whose shape changes
+   * throws here rather than leaking quietly. During a run, Vitest holds the
+   * run's copies until it ends, so the in-run peak scales with the batch's
+   * share of copies, not with the suite.
+   */
+  function retireCopies(context, copies) {
+    const { filesMap, idMap, pathsSet } = context.state ?? {}
+    if (
+      !(filesMap instanceof Map) ||
+      !(idMap instanceof Map) ||
+      !(pathsSet instanceof Set)
+    )
+      throw new Error(
+        `oracle-gaps: this Vitest keeps no filesMap, idMap, or pathsSet in its state, so a check cannot retire its copies`,
+      )
+    // The batch's errors outside any test are plain data in its units now.
+    clearErrors(context)
+    const gone = new Set(copies)
+    for (const [id, task] of idMap)
+      if (gone.has(task.file?.filepath ?? task.filepath)) idMap.delete(id)
+    for (const copy of copies) {
+      filesMap.delete(copy)
+      pathsSet.delete(copy)
+    }
+    retireModules(context.getRootProject().vite, gone)
+  }
+
+  /**
+   * Drops the errors outside any test that Vitest's state holds once a
+   * batch's units are plain data. Vitest clears them when a run starts, but
+   * keeps the last run's until the next, so a batch would retain them (the
+   * bounded-retention law, `errorsSet`).
+   */
+  function clearErrors(context) {
+    if (typeof context.state?.clearErrors !== `function`)
+      throw new Error(
+        `oracle-gaps: this Vitest's state has no clearErrors, so a run cannot tell its own errors outside any test`,
+      )
+    context.state.clearErrors()
+  }
+
+  /**
+   * Removes the copies' module nodes from every environment's Vite graph.
+   * Each node is invalidated through Vite's API (which drops its transform),
+   * then removed from the graph's id, url, etag, and file maps, and from its
+   * neighbours' import sets. The graph's map shapes are guarded.
+   */
+  function retireModules(server, gone) {
+    const environments = viteEnvironments(server)
+    for (const environment of environments) {
+      const graph = environment.moduleGraph
+      const {
+        urlToModuleMap,
+        idToModuleMap,
+        etagToModuleMap,
+        fileToModulesMap,
+      } = graph ?? {}
+      if (
+        !(urlToModuleMap instanceof Map) ||
+        !(idToModuleMap instanceof Map) ||
+        !(etagToModuleMap instanceof Map) ||
+        !(fileToModulesMap instanceof Map) ||
+        typeof graph.invalidateModule !== `function`
+      )
+        throw new Error(
+          `oracle-gaps: this Vite's module graph has no id, url, etag, or file maps, so a check cannot retire its copies`,
+        )
+      for (const copy of gone) {
+        for (const mod of fileToModulesMap.get(copy) ?? []) {
+          graph.invalidateModule(mod)
+          for (const imported of mod.importedModules)
+            imported.importers.delete(mod)
+          for (const importer of mod.importers)
+            importer.importedModules.delete(mod)
+          idToModuleMap.delete(mod.id)
+          urlToModuleMap.delete(mod.url)
+          // Vite keys the etag map by the etag, whose value is the node.
+          for (const [etag, node] of etagToModuleMap)
+            if (node === mod) etagToModuleMap.delete(etag)
+        }
+        fileToModulesMap.delete(copy)
+      }
+    }
+  }
+
+  // Vite's environments, each with its module graph. A Vite that exposes none
+  // would make the module step a silent no-op, so it throws here.
+  function viteEnvironments(server) {
+    const environments = Object.values(server?.environments ?? {})
+    if (environments.length === 0 || environments.some((e) => !e?.moduleGraph))
+      throw new Error(
+        `oracle-gaps: this Vitest exposes no Vite environments with module graphs, so a check cannot retire its copies' module nodes`,
+      )
+    return environments
+  }
+
+  async function check(
+    options,
+    store,
+    log = console.error,
+    progress = () => {},
+    gone = () => false,
+  ) {
+    // A check whose caller has gone (a daemon's CLI that checked cold) stops
+    // before it writes more into its --out: here, at each phase's end, and
+    // after a context warms in place of a cut one (`replace`), the one stretch
+    // inside a phase with no running copy to beat.
+    const stopIfGone = () => {
+      if (gone()) throw new Error(`the check's caller has gone`)
+    }
+    stopIfGone()
+    const authored = options.mutants ? loadAuthored(options.mutants) : []
+    seedVariable = `${options.envPrefix}_SEED`
+    if (options.retiredFirstLimit)
+      log(
+        `oracle-gaps: note --first-limit is retired: a copy has no first budget, so it changes nothing (deterministic cuts, option A)`,
+      )
+    if (options.retiredMutantLimit)
+      log(
+        `oracle-gaps: note --mutant-limit is retired: a mutant's work budget bounds it, so it changes nothing (deterministic cuts, option A)`,
+      )
+    pulse = {
+      log,
+      progress,
+      every: Number(process.env.ORACLE_GAPS_HEARTBEAT_MS ?? 30_000),
+    }
+    mkdirSync(options.out, { recursive: true })
+    hook?.check(options.out)
+    // An earlier run's internal error; a completed check writes the other
+    // files of an ending over the earlier ones (ending.mjs).
+    rmSync(join(options.out, `error.log`), { force: true })
+    // The tests' own output to the process's streams (capture-setup.mjs).
+    const testOutput = join(options.out, `test-output.log`)
+    rmSync(testOutput, { force: true })
+    profileFile = process.env.ORACLE_GAPS_PROFILE
+      ? join(options.out, `profile.jsonl`)
+      : undefined
+    if (profileFile) rmSync(profileFile, { force: true })
+    const checkStarted = Date.now()
+    let phase = Date.now()
+    const endPhase = (name, fields) => {
+      span(`phase`, phase, { name, ...fields })
+      phase = Date.now()
+      stopIfGone()
+    }
+    // The state file is the fallback for setups that cannot `inject`.
+    process.env.ORACLE_GAPS_STATE = join(options.out, `state.json`)
+    // Workspace dependencies load from one-file bundles (workspaceBundles),
+    // which are part of the settings: a changed dependency warms the
+    // contexts again and changes the evidence key.
+    const bundles = await workspaceBundles(pkg)
+    globalThis.__oracleGapsBundles = bundles
+    const settings = {
+      testTimeout: options.testTimeout,
+      pool: options.pool,
+      bail: Number(process.env.ORACLE_GAPS_BAIL ?? 0),
+      bundles: [...bundles],
+      // The package's Vitest config: the one --config names, or the one
+      // Vitest discovers; undefined for none.
+      config: options.config ?? discoveredConfig(pkg),
+    }
+    // A config that does not parse is refused here, with the error, before
+    // Vite bundles it: esbuild, which bundles it, prints its own error on
+    // the CLI's streams (review of #46, F7).
+    if (settings.config !== undefined)
+      await fromConfig(0, settings.config, configParses(settings.config))
+    // The daemon's test-only hold before the contexts warm: a healthy warm-up
+    // made slow, released by the test, never by time.
+    await pause(`daemon-warm`)
+    // Contexts are warmed again when their settings or the Vite config they
+    // loaded changed.
+    const configHash = () =>
+      sha1(JSON.stringify(configFiles().map((file) => [file, hashOf(file)])))
+    if (
+      JSON.stringify(settings) !== contextsKey ||
+      (contexts.length > 0 && configHash() !== contextsConfig)
+    ) {
+      await closeContexts()
+      for (let i = 0; i < options.contexts; i += 1) {
+        contexts.push(await warmContext(settings, i))
+        indexOf.set(contexts.at(-1), i)
+        hook?.joined(contexts.at(-1))
+      }
+      contextsKey = JSON.stringify(settings)
+      contextsConfig = configHash()
+    }
+    while (contexts.length < options.contexts) {
+      contexts.push(await warmContext(settings, contexts.length))
+      indexOf.set(contexts.at(-1), contexts.length - 1)
+      hook?.joined(contexts.at(-1))
+    }
+    endPhase(`warm contexts`, { contexts: contexts.length })
+    // The run names the config its contexts loaded, before any refusal that
+    // the analysis or the baseline makes.
+    log(
+      streamLine(
+        `config`,
+        settings.config ?? `none, Vitest's default discovery`,
+      ),
+    )
+    for (const context of contexts)
+      contextSpecs.set(context, await specsOf(context))
+    endPhase(`find test files`)
+
+    // 1. The static half (analysis.mjs): instrumented sources, mutants,
+    // declarations, and ownership. A broken declaration refuses the run.
+    const { instrumented, mutants, declarations, owned } = analyze(
+      ts,
+      pkg,
+      options.sources,
+      [...contextSpecs.get(contexts[0]).keys()],
+    )
+    probeSites = mutants.filter((m) => m.probeGuard).map((m) => m.number)
+    const previous = [...globalThis.__oracleGapsSchemata.keys()]
+    globalThis.__oracleGapsSchemata = instrumented
+    invalidateChanged(
+      new Set([
+        ...previous,
+        ...instrumented.keys(),
+        ...[...lastServed.values()].flatMap((served) => [...served.keys()]),
+      ]),
+    )
+    endPhase(`static analysis`, { mutants: mutants.length })
+
+    // The global inputs of every unit.
+    const lockfile = lockfileOf(pkg)
+    const globalKey = sha1(
+      JSON.stringify([
+        // The harness is this CLI's capture setup and a wrapper that
+        // check.mjs writes, both covered by `ownFiles`; their file names
+        // carry the process id, so they are not part of the key.
+        [
+          ...ownFiles,
+          join(pkg, `package.json`),
+          ...configFiles(),
+          ...(lockfile ? [lockfile] : []),
+        ]
+          .sort()
+          .map((file) => [file, hashOf(file)]),
+        process.version,
+        options.seed ?? null,
+        settings,
+        // A run cut off under one limit may end under a longer one.
+        options.hangLimit,
+      ]),
+    )
+    // How the evidence was produced: units reused and computed, runs cut off
+    // at their time limit or for idleness (of them, `idle`), items rerun
+    // after a cut-off batch, and mutants that changed no value and so needed
+    // no run. Under the retention test hook only (README "Test hooks"), also
+    // the computed units that ended without a cut (`ran`), for the e2e
+    // oracle: `cut` counts copies cut off, while a copy that spun past its
+    // call budget and then ended is timed out with no cut, so `computed - cut`
+    // is no count of runs. A normal run's report has no `ran`.
+    const evidence = {
+      reused: 0,
+      computed: 0,
+      ...(hook ? { ran: 0 } : {}),
+      cut: 0,
+      idle: 0,
+      spin: 0,
+      rerun: 0,
+      unchanged: 0,
+      // Copies past their mutant's work budget (each a timeout).
+      budget: 0,
+    }
+    // Each file's imports in its unmutated run. A run that timed out reports
+    // none, so it is stored under these: a mutant changes no import.
+    const fileInputs = new Map()
+    // The tests whose verdicts cannot stop a run (see `ignoredIn`) are part
+    // of a unit's id: they change which tests run.
+    const idOf = (file, spec, select, ignore = []) =>
+      sha1(JSON.stringify([globalKey, file, spec, select ?? null, ignore]))
+    // A run is reused when every input of one of its stored versions is
+    // unchanged; undoing an edit finds the version from before it.
+    const lookup = (id, index) =>
+      store
+        .get(id)
+        ?.variants.find((variant) =>
+          variant.inputs.every(
+            ([path, hash]) => servedHash(path, index) === hash,
+          ),
+        )
+    // A run starts from the current text of its files' known inputs (their
+    // unmutated runs' modules): one that changed since the context read it,
+    // also during this check, is invalidated first. Returns their hashes at
+    // the start.
+    function startIn(context, files) {
+      const index = indexOf.get(context)
+      const known = [
+        ...new Set(files.flatMap((file) => fileInputs.get(file) ?? [])),
+      ]
+      invalidateChanged(known, context)
+      return new Map(known.map((path) => [path, servedHash(path, index)]))
+    }
+    // Records what a settled run read in its context's ledger, so the next
+    // check invalidates any of it that changes, and returns the inputs to
+    // store the run under: each path with the hash of the text the run read,
+    // a file's from the copy's first read of it (`readAt`), a module's from
+    // its context's transform of it, or else its hash at the start, or now.
+    // A path that changed while the run ran is invalidated, and the run is
+    // not stored (undefined); nor is a run with no known input.
+    function settleIn(context, started, paths, readAt = {}) {
+      const index = indexOf.get(context)
+      const served = servedBy(index)
+      const loads = globalThis.__oracleGapsLoads[index]
+      let stable = paths.length > 0
+      const inputs = paths.map((path) => {
+        const now = servedHash(path, index)
+        const hash =
+          readAt[path] ?? loads?.get(path) ?? started.get(path) ?? now
+        const read = served.get(path) ?? hash
+        // The context may hold other text than the path's text now.
+        if (read !== now || hash !== now) {
+          context.invalidateFile(posix(path))
+          loads?.delete(path)
+        }
+        if (hash !== now) stable = false
+        served.set(path, now)
+        return [path, hash]
+      })
+      return stable ? inputs : undefined
+    }
+    // A copy cut by a clock or by its call count: its own run's timeout, or
+    // Vitest's own limit ("Test timed out"), which the copy outlived. Such a
+    // copy is never charged, and it ends the mutant's copies (the outcome rule,
+    // register 2026-11-14, `Deterministic cuts, outcome rule`).
+    const cutByTime = (unit) =>
+      unit.cause === `backstop` ||
+      (unit.tests ?? []).some(
+        (test) =>
+          test.state === `failed` && /Test timed out/.test(test.message),
+      )
+    // A unit cut by the wall clock is not stored: a rerun on another machine
+    // can finish it, so the daemon reruns it rather than reuse a backstop
+    // decision (M, 2026-11-23; I8, I12). A count or state cut is stored.
+    const remember = (id, unit, inputs) => {
+      if (!inputs) return
+      const entry = { inputs, unit }
+      hook?.stored(entry)
+      if (!cutByTime(unit)) store.put(id, entry)
+    }
+    // A batch run in a slot's context, with the inputs to store each item
+    // under: the modules its file's unmutated run read, and those its copy
+    // loaded beyond them, as a mutated branch can import a module.
+    async function batchIn(slot, items) {
+      const { context } = slot
+      const started = startIn(
+        context,
+        items.map(({ file }) => file),
+      )
+      const batch = await runBatch(
+        context,
+        options.out,
+        items,
+        options.seed ?? null,
+      )
+      const inputs = items.map(({ file }, k) =>
+        settleIn(
+          context,
+          started,
+          [
+            ...new Set([
+              ...(fileInputs.get(file) ?? []),
+              ...(batch.units[k]?.inputs ?? []),
+            ]),
+          ],
+          batch.units[k]?.readAt,
+        ),
+      )
+      return { ...batch, inputs }
+    }
+    // A unit that depends on more than its inputs is not kept (`keep`).
+    async function unit(context, file, spec, keep, runOptions = {}) {
+      const index = indexOf.get(context)
+      const id = idOf(file, spec, runOptions.select, runOptions.ignore)
+      const looked = Date.now()
+      const valid = lookup(id, index)
+      span(`lookup`, looked, {
+        file: baseOf(file),
+        spec,
+        hit: Boolean(valid),
+      })
+      if (valid) {
+        evidence.reused += 1
+        if (spec.startsWith(`unmutated:`) && valid.unit.inputs)
+          fileInputs.set(file, valid.unit.inputs)
+        return valid.unit
+      }
+      const started = startIn(context, [file])
+      const result = await runUnit(context, options.out, file, {
+        seed: options.seed ?? null,
+        ...runOptions,
+      })
+      evidence.computed += 1
+      if (result.timedOut) evidence.cut += 1
+      else if (hook) evidence.ran += 1
+      // A run cut off keeps its file's known inputs and any it named itself
+      // (third review of #55, F-D).
+      const paths = result.timedOut
+        ? [
+            ...new Set([
+              ...(fileInputs.get(file) ?? []),
+              ...(result.inputs ?? []),
+            ]),
+          ]
+        : result.inputs
+      if (!result.timedOut && spec.startsWith(`unmutated:`))
+        fileInputs.set(file, result.inputs)
+      if (paths) {
+        const inputs = settleIn(context, started, paths, result.readAt)
+        if (keep) remember(id, result, inputs)
+      }
+      return result
+    }
+    // Units for many requests at once. Each is looked up first; the rest run
+    // as one batch (runBatch). A batch cut off (a copy's backstop, idleness,
+    // or a spin) settles that copy as cut, with its cause and the built-in
+    // verdict of a cut by count or state, and reruns the rest in a fresh
+    // context; a batch with
+    // errors outside any test runs its items alone. `needed` says, from the
+    // units found so far, whether a request must still run; a request that
+    // need not run, gets no unit; a copy that skipped its tests gets a
+    // skipped marker, which its caller runs again (runOwners).
+    // A profile row for one copy (ORACLE_GAPS_PROFILE): its mutant, its file's
+    // measured time, its limit, the cause that ended it or `completed`, and its
+    // duration.
+    const copyRow = (request, { cause, durationMs }) =>
+      appendFileSync(
+        profileFile,
+        `${JSON.stringify({
+          kind: `copy`,
+          mutant: request.label,
+          file: baseOf(request.file),
+          cause,
+          fileMs: Math.round((fileSeconds.get(request.file) ?? 0) * 1000),
+          limitMs: request.limitMs,
+          durationMs,
+        })}\n`,
+      )
+    async function unitsBatch(slot, requests, needed = () => true) {
+      const index = indexOf.get(slot.context)
+      const got = new Array(requests.length)
+      let rest = []
+      const settle = (request, u, inputs) => {
+        if (u.skipped) return
+        got[request.i] = u
+        remember(request.id, u, inputs)
+        evidence.computed += 1
+      }
+      requests.forEach((request, i) => {
+        const id = idOf(
+          request.file,
+          request.spec,
+          request.select,
+          request.ignore,
+        )
+        const valid = lookup(id, index)
+        if (valid) {
+          evidence.reused += 1
+          got[i] = valid.unit
+        } else rest.push({ ...request, i, id })
+      })
+      for (;;) {
+        rest = rest.filter((r) => needed(r, got))
+        if (rest.length === 0) break
+        const batch = await batchIn(slot, rest)
+        if (batch.unattributed) {
+          for (const r of rest)
+            if (needed(r, got)) got[r.i] = await runAlone(slot, r)
+          break
+        }
+        batch.units.forEach((u, k) => {
+          if (u === undefined) return
+          // A skipped copy keeps its marker, so the caller can run it again.
+          got[rest[k].i] = u
+          if (u.skipped) return
+          if (u.cause === `spin`) evidence.spin += 1
+          remember(rest[k].id, u, batch.inputs[k])
+          evidence.computed += 1
+          // A copy that spun past its call budget is timed out, as `unit`
+          // counts it: it did not end without a cut.
+          if (hook && !u.timedOut) evidence.ran += 1
+        })
+        // Per-copy rows for ORACLE_GAPS_PROFILE: each copy's cut or completion,
+        // with its file's measured time and its limit, to see what a cut was.
+        if (profileFile)
+          batch.units.forEach((u, k) => {
+            if (u === undefined || u.skipped) return
+            copyRow(rest[k], {
+              cause: u.cause ?? `completed`,
+              durationMs: Math.round(u.seconds * 1000),
+            })
+          })
+        if (batch.timedOutAt === undefined) break
+        // A copy cut off by its backstop, for idleness, or for spinning is a
+        // cut as it stands: a count or a state decides its built-in verdict, and
+        // no clock decides a kill (deterministic cuts).
+        const hung = rest[batch.timedOutAt]
+        if (profileFile)
+          copyRow(hung, { cause: batch.cause, durationMs: batch.cutMs })
+        evidence.cut += 1
+        if (batch.cause === `no progress`) evidence.idle += 1
+        if (batch.cause === `spin`) evidence.spin += 1
+        await replace(slot)
+        // A count or state cut (a spin, or no progress) is a built-in kill for its
+        // copy alone; only a wall-clock cut ends the mutant's copies (cutByTime).
+        settle(
+          hung,
+          {
+            file: hung.file,
+            timedOut: true,
+            seconds: hung.limitMs / 1000,
+            cause: batch.cause,
+            earlyVerdicts: batch.earlyVerdicts,
+            ...(batch.builtIn
+              ? { builtIn: batch.builtIn, spunBy: batch.spunBy }
+              : {}),
+          },
+          batch.inputs[batch.timedOutAt],
+        )
+        rest = [
+          ...rest.slice(0, batch.timedOutAt).filter((_, k) => !batch.units[k]),
+          ...rest.slice(batch.timedOutAt + 1),
+        ]
+        evidence.rerun += rest.length
+      }
+      return got
+    }
+    // A request run alone in the slot's context: a copy that a batch did not
+    // judge, or one whose errors outside any test cannot be attributed.
+    async function runAlone(slot, r, keep = true) {
+      const u = await unit(slot.context, r.file, r.spec, keep, {
+        label: r.label,
+        mutant: r.mutant,
+        select: r.select,
+        stopOnKill: r.stopOnKill,
+        ignore: r.ignore,
+        limitMs: r.limitMs,
+        callBudget: r.callBudget,
+      })
+      if (u.cause === `spin`) evidence.spin += 1
+      if (u.timedOut) await replace(slot)
+      return u
+    }
+    const vitest = contexts[0]
+    const fileSpecs = new Map(contextSpecs.get(vitest))
+    const relative = (file) => relativeWithin(pkg, file) ?? posix(file)
+    const oracleFiles = new Set(declarations.keys())
+    const runIdentity = identityOf(
+      options,
+      authored,
+      [...fileSpecs.keys()],
+      oracleFiles.size,
+    )
+    const fileOf = (key) => key.split(` > `)[0]
+
+    // 2. Two unmutated runs of each file, split across the contexts. A file
+    // that fails with no mutant active is left out of the report: it cannot
+    // detect anything, and it may read source text that instrumentation
+    // changes. Each file's unmutated duration sets a mutant run's time limit.
+    const fileSeconds = new Map()
+    // The most mutation-helper calls a file's unmutated tests made (filled once
+    // the baseline has run, below): the call budget is a hundred times this.
+    const mostCalls = new Map()
+    const callBudgetFor = (file) =>
+      Math.max(CALL_FLOOR, 100 * (mostCalls.get(file) ?? 0))
+    // A copy's wall-clock backstop reports a gap and never decides a kill, and no
+    // legal copy reaches it (M, 2026-11-23, "Backstops are fine, set high"). Its
+    // limit is the base, `--hang-limit` (args.mjs BACKSTOP_BASE_MS, 60 s), plus
+    // 300 times the file's unmutated seconds: the file's time at a scale of 100,
+    // the call budget over the most calls (C 2026-11-30, "The backstop's margin is
+    // 3x over the legal maximum"). The budget is 100 times the most calls, or
+    // CALL_FLOOR when that is larger. At 1,000 calls or more, a legal copy makes at
+    // most 100 times the file's calls, so it takes at most about 100 times the
+    // file's call time, which 300 times the file's time covers. Below 1,000 calls
+    // the floor lets a legal copy make up to 100,000 calls, more than 100 times the
+    // file's: a file under about 333 calls can have a legal copy past this
+    // backstop, which is cut as a gap, never a kill. That band is accepted under the
+    // maintainer's words for backstops ("set the timing high enough that if it does
+    // get hit it's a) rare and b) something is wrong"): such a copy does more than
+    // 300 times its file's work. Mutant copies have this one backstop. Vitest's
+    // per-test limit is separate and stays at its 65 s default (M 2026-11-30): a
+    // copy whose test passes it is cut by Vitest and is a gap, never a kill.
+    const limitFor = (file) =>
+      options.hangLimit + 3000 * (fileSeconds.get(file) ?? 10) * 100
+    // A mutant's work budget (maintainer disposition G1, option A): the larger of
+    // WORK_FLOOR and ten times its owner files' unmutated work, in site
+    // evaluations, each file counted by its most-working unmutated test.
+    const workBudgetOf = (files) =>
+      Math.max(
+        WORK_FLOOR,
+        10 * files.reduce((sum, file) => sum + (mostCalls.get(file) ?? 0), 0),
+      )
+    // A copy's work: the calls of its deterministic, unclocked tests
+    // (`baseline.work`, classify.mjs), so a row that a clock could move counts
+    // nothing.
+    const workOf = (unit) =>
+      cutByTime(unit)
+        ? 0
+        : (unit.rows ?? []).reduce(
+            (sum, [key, row]) =>
+              sum +
+              (baseline.work.has(key) && !row.clocked ? (row.calls ?? 0) : 0),
+            0,
+          )
+    // A run cut off is still running, so its context is replaced; closing
+    // it stops the worker.
+    const replace = async (slot) => {
+      const started = Date.now()
+      await closeWithin(slot.context, `slot ${slot.index}`)
+      const replaced = slot.context
+      // The daemon's test-only hold before the replacement warms: a slow
+      // config load mid-phase, released by the test, never by time.
+      await pause(`daemon-replace`)
+      const next = await warmContext(settings, slot.index)
+      const specs = await specsOf(next)
+      // One synchronous step: the replaced context leaves every map keyed by it and the new one joins them,
+      // with the contexts array, so no reader (and no measurement) sees the registry and the array disagree.
+      indexOf.delete(replaced)
+      contextSpecs.delete(replaced)
+      indexOf.set(next, slot.index)
+      contextSpecs.set(next, specs)
+      contexts[slot.index] = next
+      slot.context = next
+      hook?.joined(next)
+      span(`replace context`, started, { slot: slot.index })
+      stopIfGone()
+    }
+    // Each context's share of a phase, at once. The phase goes on only once
+    // every share has ended, even when one throws (a check whose caller has
+    // gone), so no share of this check still runs beside the daemon's next.
+    const eachSlot = async (share) => {
+      const ends = await Promise.allSettled(contexts.map(share))
+      for (const end of ends) if (end.status === `rejected`) throw end.reason
+      return ends.map((end) => end.value)
+    }
+    // `after(index)` is more work for context `index` once its files ran.
+    const runAcross = async (files, pass, after = async () => {}) => {
+      const parts = contexts.map(() => [])
+      files.forEach((file, index) => parts[index % contexts.length].push(file))
+      const { units, rows, failed, failing, passing } = passOf(
+        await eachSlot(async (context, index) => {
+          const done = []
+          for (const file of parts[index])
+            done.push(await unit(context, file, `unmutated:${pass}`, true))
+          await after(index)
+          return done
+        }),
+      )
+      for (const u of units)
+        fileSeconds.set(
+          u.file,
+          Math.max(fileSeconds.get(u.file) ?? 0, u.duration ?? 0),
+        )
+      return {
+        rows,
+        units,
+        failed,
+        failing,
+        passing,
+        seconds: Math.max(0, ...units.map((u) => u.seconds)),
+      }
+    }
+    const ownersOf = (mutant) => owned.at(mutant.source, mutant.position).owners
+    // Keys are numbered over every mutant before the selection (report.mjs).
+    let queue = keyAndSelect(mutants, options)
+    // Each authored mutant the run selects (every one without --only), with
+    // its patched copy, or none where its edit does not apply.
+    let chosen = authored
+      .filter(
+        (mutant) => !options.only || options.only.has(`authored:${mutant.id}`),
+      )
+      .map((mutant) => {
+        const path = realpathSync(join(pkg, mutant.source))
+        return {
+          mutant,
+          path,
+          patched: applyAuthored(readFileSync(path, `utf8`), mutant),
+        }
+      })
+    // With --diff-base, the run judges only the mutants, operator and
+    // authored, on lines changed since its commit, and says how many of the
+    // run's mutants those are; the baseline still runs every test file.
+    const diffs = new Map()
+    // A mutant is on a changed line when any line from its first to its last
+    // is in the diff (law 16).
+    const inDiff = (source, line, endLine = line) => {
+      if (!options.diffBase) return undefined
+      if (!diffs.has(source))
+        diffs.set(source, diffLines(pkg, options.diffBase, source))
+      const changed = diffs.get(source)
+      for (let at = line; at <= endLine; at += 1)
+        if (changed.has(at)) return true
+      return false
+    }
+    const selectedMutants = queue
+    const selectedAuthored = chosen
+    let judgedOnly
+    if (options.diffBase) {
+      for (const mutant of queue)
+        mutant.inDiff = inDiff(mutant.source, mutant.line, mutant.endLine)
+      const all = queue.length + chosen.length
+      queue = queue.filter((mutant) => mutant.inDiff)
+      // An authored mutant that does not apply has no line, and every run
+      // reports it (law 16: it runs nothing, and it is a gap under law 5).
+      chosen = chosen.filter(
+        ({ mutant, patched }) =>
+          patched === undefined ||
+          inDiff(mutant.source, patched.line, patched.endLine),
+      )
+      judgedOnly = diffNote(
+        options.diffBase,
+        queue.length +
+          chosen.filter(({ patched }) => patched !== undefined).length,
+        all,
+      )
+      log(streamLine(`note`, judgedOnly))
+    }
+    // With --only, the baseline runs only the owners of the selected mutants
+    // (maintainer disposition G5, 2026-11-11), operator and authored.
+    const selectedOwners =
+      options.only &&
+      new Set([
+        ...selectedMutants.flatMap((mutant) => [...ownersOf(mutant)]),
+        ...selectedAuthored.flatMap(({ mutant, patched }) =>
+          patched ? [...owned.at(mutant.source, patched.position).owners] : [],
+        ),
+      ])
+    // The first pass runs every test file, ordinary ones too, so the report
+    // leads with each file's result (the v20 freeze's one loop: test results
+    // and gaps together); with --only, the selected mutants' owners, and the
+    // ordinary files only with --ordinary. Ordinary files run again, and
+    // against mutants, only with --ordinary.
+    const firstFiles = [...fileSpecs.keys()]
+      .filter((file) =>
+        oracleFiles.has(file)
+          ? !selectedOwners || selectedOwners.has(file)
+          : !selectedOwners || options.ordinary,
+      )
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+    const first = await runAcross(firstFiles, 1)
+    endPhase(`unmutated pass 1`, { files: firstFiles.length })
+    if (profileFile)
+      for (const [key, row] of first.rows)
+        if (row.histories)
+          span(`baseline histories`, Date.now(), {
+            key,
+            histories: row.histories,
+            sites: row.siteHistories,
+          })
+    // The baseline first: each test file's result, a failing test's error,
+    // law, and counterexample, and its replay; then each failing law of an
+    // oracle file, or the file when it failed outside its tests, with the
+    // step that unblocks it (G13).
+    const outsideTests = (file) => first.failing.get(file)?.[0] === file
+    const baselineFiles = firstFiles.map((file) => {
+      const tests = first.units.find((u) => u.file === file)?.tests ?? []
+      // Its failing laws, by file and test names: none for a broken file.
+      const laws = outsideTests(file)
+        ? []
+        : (first.failing.get(file) ?? []).map((key) => {
+            const t = tests.find((x) => x.key === key)
+            return [relative(file), ...(t.names ?? [t.fullName])].join(` > `)
+          })
+      return {
+        file: relative(file),
+        ordinary: !oracleFiles.has(file),
+        // A failing oracle file replays only when it owns a function (law 3).
+        replays: !oracleFiles.has(file) || owned.ownsFunction(file),
+        failure: first.failed.get(file),
+        ...(first.failed.has(file) ? { laws } : {}),
+        tests,
+      }
+    })
+    for (const line of [
+      ...baselineLines(baselineFiles, options.config),
+      verdictLine(baselineFiles),
+      ...blockedLines(baselineFiles),
+    ])
+      log(line)
+    // A failing law judges nothing, so it is left out per test, as a
+    // nondeterministic test is, and its file's passing tests still judge the
+    // mutants the file owns; a mutant with no passing owner test is blocked,
+    // and the report is provisional (maintainer decision "Block per law",
+    // 2026-11-18, which replaces the file-level block of disposition G5 and
+    // of the v20 freeze's decision 2; Vitest's model: a failing baseline does
+    // not stop the run). An oracle file that failed outside its tests, and a
+    // failing ordinary file, are left out and do not run again; an ordinary
+    // file runs again only with --ordinary.
+    const provisional = [...first.failed.keys()].some((file) =>
+      oracleFiles.has(file),
+    )
+    const excluded = [...first.failed.keys()].filter(
+      (file) => !oracleFiles.has(file),
+    )
+    if (excluded.length > 0)
+      log(
+        streamLine(
+          `note`,
+          `left out, failing with no mutant active: ${excluded.join(`, `)}`,
+        ),
+      )
+    for (const file of firstFiles)
+      if (
+        outsideTests(file) ||
+        (!oracleFiles.has(file) &&
+          (first.failed.has(file) || !options.ordinary))
+      ) {
+        fileSpecs.delete(file)
+        for (const key of [...first.rows.keys()])
+          if (fileOf(key) === file) first.rows.delete(key)
+      }
+    const files = firstFiles.filter((file) => fileSpecs.has(file))
+    // The tests of a file that a mutant must run: every test from the first
+    // one that reached its site. A later test can see the mutant through
+    // state that a reaching test changed, so only the tests before the
+    // first reaching one are left out, and only when running the rest with
+    // no mutant active reproduces what they recorded when the whole file
+    // ran: a later test can depend on state that a left-out test set. Reach
+    // comes from the first pass alone, so every mutant's selections are
+    // known before the second, and their checks run beside it, on the
+    // contexts it leaves idle.
+    // A test left out of judging (a failing law, a nondeterministic test)
+    // still runs in its file's copies, as any test after the first reaching
+    // one does, so a count cut it causes is a gap (maintainer decision "An
+    // excluded test still runs", 2026-11-23).
+    const selectionOf = (file, keys) => {
+      if (keys.some((k) => k === `${file} > (background)`)) return null
+      const all = [...first.rows.keys()].filter(
+        (k) => fileOf(k) === file && !first.rows.get(k).background,
+      )
+      const reaching = new Set(keys)
+      const at = all.findIndex((k) => reaching.has(k))
+      return at <= 0 ? null : all.slice(at)
+    }
+    const selectionId = (file, selection) => `${file}\0${selection.join(`\0`)}`
+    const reproduces = (selection, run) => {
+      const rows = new Map(run.rows ?? [])
+      return (
+        !run.timedOut &&
+        // A failing law in the selection fails as it did with no mutant
+        // active, and judges nothing.
+        outcomeOf([run], new Set([...first.failing.values()].flat()))
+          .outcome === `survived` &&
+        // Its work too, which a work bound judges (classify.mjs): a skipped
+        // test that warmed a cache leaves a later test more to do.
+        selection.every(
+          (k) =>
+            rows.get(k)?.hash === first.rows.get(k)?.hash &&
+            rows.get(k)?.observed === first.rows.get(k)?.observed &&
+            rows.get(k)?.calls === first.rows.get(k)?.calls,
+        )
+      )
+    }
+    const selectionChecks = new Map()
+    const planned = new Map()
+    const reach = baselineOf(first.rows, first.rows)
+    for (const mutant of queue) {
+      const owners = ownersOf(mutant)
+      if (owners.size === 0) continue
+      const { oracleKeys, oracleTargets } = targetsOf(
+        mutant,
+        reach,
+        owners,
+        oracleFiles,
+      )
+      for (const file of oracleTargets) {
+        const selection = selectionOf(file, oracleKeys)
+        if (selection)
+          planned.set(selectionId(file, selection), { file, selection })
+      }
+    }
+    // Each context's share of the checks: contexts that run no second-pass
+    // file take theirs first.
+    const shares = contexts.map(() => [])
+    const byLoad = contexts
+      .map((_, index) => index)
+      .sort((a, b) => (a < files.length) - (b < files.length) || a - b)
+    ;[...planned.entries()].forEach(([id, item], i) =>
+      shares[byLoad[i % byLoad.length]].push({ id, ...item }),
+    )
+    const checkShare = async (index) => {
+      const share = shares[index]
+      if (share.length === 0) return
+      const slot = { context: contexts[index], index }
+      const runs = await unitsBatch(
+        slot,
+        share.map(({ file, selection }) => ({
+          file,
+          spec: `selected`,
+          mutant: null,
+          select: selection,
+          limitMs: limitFor(file),
+          stopOnKill: false,
+        })),
+      )
+      share.forEach(({ id, selection }, i) =>
+        selectionChecks.set(
+          id,
+          Promise.resolve(reproduces(selection, runs[i])),
+        ),
+      )
+    }
+    const second = await runAcross(files, 2, checkShare)
+    endPhase(`unmutated pass 2`, {
+      files: files.length,
+      selections: planned.size,
+    })
+    const baseline = baselineOf(
+      first.rows,
+      second.rows,
+      [...first.failing.values()].flat(),
+    )
+    const { nondeterministic } = baseline
+    // A nondeterministic test and a failing law judge nothing, so their
+    // verdicts must not stop a run at its first kill: a later test of the
+    // file may decide.
+    const ignoredIn = (file) =>
+      [...baseline.leftOut].filter((key) => fileOf(key) === file).sort()
+    // The mutants that change a value somewhere in each file's unmutated
+    // runs (both passes), at load or in a test (capture-setup.mjs). A mutant
+    // that changes no value in any of its owners' runs runs exactly as the
+    // unmutated code does, as long as no nondeterministic test reaches it,
+    // so its units are the unmutated ones and it needs no run of its own.
+    const valueChanges = new Map()
+    for (const rows of [first.rows, second.rows])
+      for (const [key, row] of rows) {
+        const file = fileOf(key)
+        if (!valueChanges.has(file)) valueChanges.set(file, new Set())
+        for (const number of row.infected ?? [])
+          valueChanges.get(file).add(number)
+      }
+    const unmutatedUnits = new Map(first.units.map((u) => [u.file, u]))
+    // Each file's call budget: a hundred times the most mutation-helper calls
+    // any of its unmutated tests made, in either run, and at least CALL_FLOOR
+    // (G6). Every test counts, a clocked one too: a budget that left one out
+    // would cut its copies at the floor. A copy past it is spinning
+    // (capture-setup.mjs), which fails bounded work only by a count that
+    // cannot follow the clock (`countOnly`).
+    for (const rows of [first.rows, second.rows])
+      for (const [key, row] of rows)
+        if (!row.background)
+          mostCalls.set(
+            fileOf(key),
+            Math.max(mostCalls.get(fileOf(key)) ?? 0, row.calls ?? 0),
+          )
+    // Count-only kills (M, 2026-11-16; v21.1 R19a): a spin kills only when the
+    // count that decided it could not follow the clock at all, that is, when
+    // its test's unmutated runs agreed, read no clock and made equal counts
+    // (`baseline.work`), and the copy had read none when it spun. A test that
+    // reads the clock anywhere in its run, after its work too, has no such
+    // count. Otherwise the spin names no test, and the mutant is a gap.
+    const countOnly = (u) =>
+      u?.cause === `spin` &&
+      !u.builtIn?.every((v) => !v.clocked && baseline.work.has(v.key))
+        ? { ...u, builtIn: undefined }
+        : u
+    // A count or state cut that a failing law caused, a spin or no progress (C
+    // 2026-11-23, "Count-cut label precedence", step 1; C 2026-11-24, "Every
+    // built-in cut by an excluded test ends the copy as a gap"): the mutant is
+    // blocked by that law, whatever a later copy would kill, and so no later
+    // copy runs (step 3 never sees it).
+    const failingLaws = new Set([...first.failing.values()].flat())
+    const lawCut = (u) => u?.timedOut && failingLaws.has(u.spunBy)
+    const changesNothing = (mutant, targets) =>
+      targets.oracleTargets.every(
+        (file) =>
+          unmutatedUnits.has(file) &&
+          !valueChanges.get(file)?.has(mutant.number),
+      ) && targets.oracleKeys.every((key) => !nondeterministic.has(key))
+    log(
+      `oracle-gaps: progress unmutated: ${[...first.rows.values()].filter((r) => !r.background).length} tests in ${first.seconds.toFixed(1)}s and ${second.seconds.toFixed(1)}s; nondeterministic: ${nondeterministic.size}`,
+    )
+
+    // 3–5. Mutants.
+    const results = []
+    const started = Date.now()
+    // Results are appended as they finish, so a stopped survey keeps them.
+    const partial = join(options.out, `results.jsonl`)
+    rmSync(partial, { force: true })
+    // A selection no plan foresaw (the ordinary tier's) is checked when a
+    // mutant first asks for it, once even when several contexts ask at once.
+    const selectionFor = async (slot, file, keys) => {
+      const selection = selectionOf(file, keys)
+      if (!selection) return null
+      const id = selectionId(file, selection)
+      if (!selectionChecks.has(id))
+        selectionChecks.set(
+          id,
+          (async () => {
+            const run = await unit(slot.context, file, `selected`, true, {
+              select: selection,
+              limitMs: limitFor(file),
+            })
+            if (run.timedOut) await replace(slot)
+            return reproduces(selection, run)
+          })(),
+        )
+      return (await selectionChecks.get(id)) ? selection : null
+    }
+    // Mutants run in groups per context, all in one batch: each undecided
+    // mutant's owner files, file by file, so every mutant's first file runs
+    // before any mutant's second. A copy whose mutant an earlier copy killed
+    // skips its tests, and a file after a kill is not run at all. A mutant's
+    // units are those of its files in order, up to and including the first
+    // that kills it, however they were found (run, reused, or rerun after a
+    // hang), so a result never depends on how its evidence was produced. The
+    // ordinary tier, when asked for, runs the same way afterwards.
+    const GROUP = 4
+    // A copy that a batch skipped, or cut off by a count or a state, has no
+    // verdicts of its own yet.
+    const kills = (u) =>
+      !u.skipped &&
+      !u.cut &&
+      // A mutant's copies run in their owner files' order: the kill check reads
+      // a copy's built-in verdict only as a count that the clock cannot reach
+      // (`countOnly`). A failing law's copy is left out (`leftOut`).
+      outcomeOf([countOnly(u)], baseline.leftOut).outcome === `killed`
+    const runOwners = async (slot, states, filesOf, keysOf) => {
+      const active = states.filter((st) => !st.done)
+      const requests = []
+      const depth = Math.max(0, ...active.map((st) => filesOf(st).length))
+      for (let position = 0; position < depth; position += 1)
+        for (const st of active) {
+          const file = filesOf(st)[position]
+          if (file === undefined) continue
+          requests.push({
+            st,
+            label: st.mutant.id,
+            position,
+            file,
+            spec: `mutant:${st.mutant.number}`,
+            mutant: st.mutant.number,
+            select: await selectionFor(slot, file, keysOf(st)),
+            limitMs: limitFor(file),
+            // Idle by state, per copy: the test's own I/O keeps it busy.
+            idleMs: IDLE_MS,
+            // A loop that spins on instrumented code is cut by count.
+            callBudget: callBudgetFor(file),
+            // Timers due after the full limit do not keep a copy busy.
+            idleHorizonMs: limitFor(file),
+            stopOnKill: true,
+            ignore: ignoredIn(file),
+          })
+        }
+      // A request is needed until one of its mutant's earlier files kills.
+      const killedBefore = (request, got) =>
+        requests.some(
+          (other, i) =>
+            other.st === request.st &&
+            other.position < request.position &&
+            got[i] !== undefined &&
+            kills(got[i]),
+        )
+      const got = await unitsBatch(
+        slot,
+        requests,
+        (request, found) => !killedBefore(request, found),
+      )
+      for (const st of active) {
+        const files = filesOf(st)
+        // The mutant's copies in their files' order, judged by count: each copy's
+        // work is added, and once the sum passes the work budget, that copy's
+        // own verdicts do not count and no later copy runs: that copy fails
+        // bounded work instead (below).
+        const budget = workBudgetOf(files)
+        let work = 0
+        for (const [i, request] of requests.entries()) {
+          if (request.st !== st) continue
+          // A copy its batch skipped (an earlier copy killed the mutant) runs
+          // again through unitsBatch, while no kill is in hand.
+          if (got[i]?.skipped) {
+            if (st.units.some(kills)) break
+            got[i] = (await unitsBatch(slot, [request], () => true))[0]
+          }
+          // A kill earlier in the mutant's files leaves a file without a unit.
+          // Any other missing unit stops the run.
+          if (got[i] === undefined || got[i].skipped) {
+            if (st.units.some(kills)) break
+            throw new Error(
+              `${st.mutant.id}: ${relative(request.file)} has no unit and no earlier kill`,
+            )
+          }
+          // A spin judges only by a count that cannot follow the clock.
+          got[i] = countOnly(got[i])
+          if (lawCut(got[i])) {
+            st.units.push(got[i])
+            break
+          }
+          // A copy cut by the backstop is a timeout, uncharged, and no
+          // later copy runs (the outcome rule).
+          if (cutByTime(got[i])) {
+            st.units.push(got[i])
+            break
+          }
+          work += workOf(got[i])
+          // The copy whose work passes the budget fails bounded work on the
+          // routes of its tests that did counted work; its own verdicts do not
+          // count, and no later copy runs.
+          if (work > budget) {
+            evidence.budget += 1
+            st.units.push({
+              file: request.file,
+              timedOut: true,
+              seconds: 0,
+              cause: `work budget`,
+              builtIn: (got[i].rows ?? [])
+                .filter(
+                  ([key, row]) =>
+                    baseline.work.has(key) &&
+                    !row.clocked &&
+                    (row.calls ?? 0) > 0,
+                )
+                .map(([key, row]) => ({
+                  test: key.split(` > `).slice(1).join(` > `),
+                  route: row.route,
+                })),
+            })
+            break
+          }
+          st.units.push(got[i])
+          if (kills(got[i])) break
+        }
+        st.done = true
+      }
+    }
+    async function evaluateGroup(group, slot) {
+      const evaluated = Date.now()
+      const states = group.map((mutant) => {
+        const owners = ownersOf(mutant)
+        const targets = targetsOf(mutant, baseline, owners, oracleFiles)
+        const decided = owners.size === 0 || targets.oracleTargets.length === 0
+        const unchanged = !decided && changesNothing(mutant, targets)
+        if (unchanged) evidence.unchanged += 1
+        return {
+          mutant,
+          owners,
+          targets,
+          units: unchanged
+            ? targets.oracleTargets.map((file) => ({
+                ...unmutatedUnits.get(file),
+                seconds: 0,
+              }))
+            : [],
+          done: decided || unchanged,
+        }
+      })
+      await runOwners(
+        slot,
+        states,
+        (st) => st.targets.oracleTargets,
+        (st) => st.targets.oracleKeys,
+      )
+      const ordinary = []
+      for (const st of states) {
+        st.result = {
+          ...st.mutant,
+          oracleFiles: st.targets.oracleTargets,
+          ordinaryFiles: st.targets.testTargets,
+          ...blockedOr(
+            judgeMutant(st.mutant, {
+              owners: st.owners,
+              targets: st.targets,
+              units: st.units,
+              baseline,
+              mutants,
+            }),
+            blockersOf(st.owners, first, st.targets, baseline, st.units),
+          ),
+        }
+        if (needsOrdinary(st.result, st.targets))
+          ordinary.push({ ...st, units: [], done: false })
+      }
+      await runOwners(
+        slot,
+        ordinary,
+        (st) => st.targets.testTargets,
+        (st) => st.targets.testKeys,
+      )
+      for (const st of ordinary)
+        states.find((x) => x.mutant === st.mutant).result.testOutcome =
+          judgeOrdinary(st.units)
+      for (const st of states) {
+        results.push(st.result)
+        span(`mutant`, evaluated, {
+          id: st.mutant.id,
+          slot: slot.index,
+          outcome: st.result.class ?? st.result.outcome,
+          files: st.units.length,
+          targets: st.targets.oracleTargets.length,
+        })
+        appendFileSync(partial, `${JSON.stringify(st.result)}\n`)
+        judged += 1
+        if (gapsOf([st.result]).length > 0) {
+          gaps += 1
+          log(gapLine(st.result))
+        }
+        if (judged % 25 === 0) log(progressLine({ judged, total, gaps }))
+      }
+    }
+    // The streamed progress: each gap as its mutant is judged, and a count
+    // every 25 mutants.
+    const total = queue.length
+    let judged = 0
+    let gaps = 0
+    await eachSlot(async (context, index) => {
+      const slot = { context, index }
+      for (
+        let group = queue.splice(0, GROUP);
+        group.length > 0;
+        group = queue.splice(0, GROUP)
+      )
+        await evaluateGroup(group, slot)
+    })
+    results.sort(
+      (a, b) => a.number - b.number || a.source.localeCompare(b.source),
+    )
+    endPhase(`operator mutants`, { mutants: results.length })
+
+    // 6. Authored mutants, spread across the contexts. Each serves a patched
+    // copy of its source only to the context that runs it. An authored mutant
+    // runs against every owner of the function its edit lands in, whole
+    // files, still stopping at its first kill. The patched copy is
+    // instrumented with no site active, under site numbers past every
+    // operator mutant's, only so that it counts calls: a copy that spins past
+    // its call budget is cut by count, as an operator copy is (v21.2 R50, G6;
+    // issue #167), and its probe sites count nothing (R53).
+    const authoredJobs = []
+    let authoredSites = mutants.length
+    for (const { mutant, path, patched } of chosen) {
+      const id = `authored:${mutant.id}`
+      const result = {
+        id,
+        authored: true,
+        authoredId: mutant.id,
+        source: mutant.source,
+        key: authoredKey(mutant.source, mutant.id),
+        operator: `authored`,
+        function: `authored mutants`,
+        intent: mutant.intent,
+        author: mutant.author,
+        original: mutant.find,
+        replacement: mutant.replace,
+        line: patched?.line,
+        inDiff: inDiff(mutant.source, patched?.line, patched?.endLine),
+      }
+      results.push(result)
+      if (!patched) {
+        result.outcome = `does-not-apply`
+        continue
+      }
+      const { name, owners } = owned.at(mutant.source, patched.position)
+      result.function = name
+      if (owners.size === 0) {
+        result.outcome = `unowned`
+        continue
+      }
+      const counted = instrument(
+        ts,
+        path,
+        patched.text,
+        mutant.source,
+        authoredSites,
+      )
+      authoredSites += counted.mutants.length
+      probeSites.push(
+        ...counted.mutants.filter((m) => m.probeGuard).map((m) => m.number),
+      )
+      authoredJobs.push({
+        id,
+        path,
+        patched,
+        counted: counted.code,
+        result,
+        owners,
+        // Sorted by path, the order the copies are judged in (as operator
+        // mutants' owners are).
+        targets: [...owners].filter((file) => fileSpecs.has(file)).sort(),
+      })
+    }
+    // Each owner file of each authored mutant is its own item, taken by any
+    // free context, which serves the patch only to itself. A hang in one
+    // owner then waits beside the others, not before them; a kill in any
+    // owner decides the mutant (a kill outranks a timeout).
+    const authoredItems = authoredJobs.flatMap((job) =>
+      job.targets.map((file, index) => ({ job, file, index })),
+    )
+    for (const job of authoredJobs) job.units = []
+    await eachSlot(async (context, index) => {
+      const slot = { context, index }
+      const serve = globalThis.__oracleGapsServe
+      for (
+        let item = authoredItems.shift();
+        item;
+        item = authoredItems.shift()
+      ) {
+        const { job, file, index: target } = item
+        serve[slot.index] = new Map([[job.path, job.counted]])
+        invalidateChanged([job.path], slot.context)
+        const [got] = await unitsBatch(slot, [
+          {
+            file,
+            label: job.id,
+            spec: job.id,
+            mutant: -1,
+            select: null,
+            limitMs: limitFor(file),
+            // An authored copy makes no progress, and spins, as an operator
+            // copy does (v21.2 R50): it is idle by state and cut by count.
+            idleMs: IDLE_MS,
+            callBudget: callBudgetFor(file),
+            idleHorizonMs: limitFor(file),
+            stopOnKill: true,
+            ignore: ignoredIn(file),
+          },
+        ])
+        // Kept in the owner files' order, so that a failing law's cut is met
+        // before a later owner's kill (judged below). The classification lists
+        // the tests and laws in report order (classify.mjs `inReportOrder`), so
+        // they are listed alike in every run (law 9). A spin judges only by a
+        // count that cannot follow the clock.
+        job.units[target] = countOnly(got)
+        serve[slot.index] = undefined
+        invalidateChanged([job.path], slot.context)
+      }
+    })
+    for (const job of authoredJobs) {
+      // A failing law's cut ends the copies after it, as it does an operator
+      // mutant's (C 2026-11-23, "Count-cut label precedence", step 1): a kill
+      // in a later owner's copy does not decide, while one before it did.
+      const cut = job.units.findIndex(lawCut)
+      const units = cut < 0 ? job.units : job.units.slice(0, cut + 1)
+      Object.assign(
+        job.result,
+        blockedOr(
+          judgeAuthored(units, baseline),
+          blockersOf(job.owners, first, undefined, baseline, units),
+        ),
+      )
+    }
+    endPhase(`authored mutants`, { mutants: authored.length })
+    // Every authored gap is streamed once, judged or not (a stale `find` is
+    // judged by nothing). Keys were numbered by keyAndSelect (operator
+    // mutants) and authoredKey (authored ones), before any selection.
+    for (const result of results)
+      if (result.authored && gapsOf([result]).length > 0) log(gapLine(result))
+    const mutantSeconds = (Date.now() - started) / 1000
+    log(
+      streamLine(
+        `progress`,
+        `mutant phase: ${results.length} mutants in ${mutantSeconds.toFixed(1)}s`,
+      ),
+    )
+    await store.flush?.()
+    writeFileSync(
+      join(options.out, `results.json`),
+      JSON.stringify(
+        {
+          run: runIdentity,
+          options: { ...options, only: options.only && [...options.only] },
+          // A report with a failing oracle file is provisional: its failing
+          // laws judge nothing (Block per law). Each test file's baseline, as
+          // the report leads with it.
+          provisional,
+          baseline: baselineFiles.map(({ tests, ...file }) => ({
+            ...file,
+            passed: tests.filter((t) => t.state === `passed`).length,
+            failed: tests.filter((t) => t.state === `failed`).length,
+            skipped: tests.filter((t) => t.state === `skipped`).length,
+          })),
+          excluded,
+          nondeterministic: [...nondeterministic],
+          mutantSeconds,
+          // How the result was produced: units reused from the evidence
+          // store and units run in this check, runs cut off at their time
+          // limit, and items rerun after a cut-off batch.
+          evidence,
+          results,
+        },
+        null,
+        1,
+      ),
+    )
+    span(`check`, checkStarted, { evidence })
+    writeFileSync(
+      join(options.out, `summary.md`),
+      renderReport({
+        results,
+        run: runIdentity,
+        excluded: excluded.map(relative),
+        baseline: baselineFiles,
+        config: options.config,
+        judgedOnly,
+      }),
+    )
+    if (existsSync(testOutput) && statSync(testOutput).size > 0)
+      log(
+        streamLine(
+          `note`,
+          `test output in ${escapeControls(posix(testOutput))}`,
+        ),
+      )
+    return renderStdout({
+      results,
+      run: runIdentity,
+      excluded: excluded.map(relative),
+      pkg,
+      baseline: baselineFiles,
+      config: options.config,
+      paths: {
+        report: escapeControls(posix(join(options.out, `summary.md`))),
+        results: join(options.out, `results.json`),
+        out: options.out,
+      },
+    })
+  }
+
+  async function close() {
+    await closeContexts()
+    process.off(`exit`, removeHome)
+    removeHome()
+  }
+
+  return { check, close }
+}
+
+/**
+ * The run's identity: a hash of everything that decides its outcome (the
+ * sources, every test file, the authored mutants, the options that change a
+ * result, and this CLI's own code and the framework it reads), so a count
+ * can be traced to the run that produced it and reproduced by running it
+ * again. Where the report is written and whether the daemon produced it do
+ * not change the result, so they are not part of it.
+ */
+function identityOf(options, authored, testFiles, oracleCount) {
+  const hash = createHash(`sha1`)
+  // Files are named relative to the package or to this CLI, and taken in
+  // the order of those names, so the same inputs in another checkout, or
+  // the same CLI in another directory, have the same identity.
+  const name = (file) =>
+    relativeWithin(options.pkg, file) ??
+    `cli:${posix(relativePath(here, file))}`
+  const files = [
+    ...options.sources.map((file) => join(options.pkg, file)),
+    ...testFiles,
+    ...ownFiles,
+  ].sort((a, b) => (name(a) < name(b) ? -1 : name(a) > name(b) ? 1 : 0))
+  for (const file of files)
+    if (existsSync(file))
+      hash.update(`${name(file)}\0${readFileSync(file, `utf8`)}\0`)
+  hash.update(JSON.stringify(authored))
+  const { out, daemon, pkg, mutants, ...decisive } = options
+  hash.update(JSON.stringify({ ...decisive, only: [...(options.only ?? [])] }))
+  return {
+    id: hash.digest(`hex`).slice(0, 12),
+    inputs: `${options.sources.length} source files, ${oracleCount} oracle files, ${testFiles.length - oracleCount} ordinary test files, ${authored.length} authored mutants, seed ${options.seed ?? `(none)`}, pool ${options.pool}${options.only || options.sample !== undefined || options.diffBase ? `; a partial run (--only, --sample, or --diff-base)` : ``}`,
+  }
+}
+
+/**
+ * The lines of `source` changed since the commit that `--diff-base` names
+ * (`diffBase.commit`, args.mjs): every line of a file that git does not
+ * track, since `git diff` leaves such a file out, and otherwise each line
+ * that `git diff` shows the working tree's file adding or changing. Paths
+ * are literal, so a name with `*` or `:` names one file.
+ */
+function diffLines(pkg, diffBase, source) {
+  const git = (...args) => {
+    const child = spawnSync(`git`, [`--literal-pathspecs`, ...args], {
+      cwd: pkg,
+      encoding: `utf8`,
+      maxBuffer: 64 * 1024 * 1024,
+    })
+    if (child.status !== 0)
+      throw new Error(`git ${args.join(` `)} failed: ${child.stderr}`)
+    return child.stdout
+  }
+  const lines = new Set()
+  if (git(`ls-files`, `-z`, `--`, source) === ``) {
+    const count = readFileSync(join(pkg, source), `utf8`).split(`\n`).length
+    for (let line = 1; line <= count; line += 1) lines.add(line)
+    return lines
+  }
+  for (const match of git(
+    `diff`,
+    `--no-color`,
+    `--no-ext-diff`,
+    `--no-textconv`,
+    `--text`,
+    `-U0`,
+    // A repository's diff.interHunkContext would join two near hunks across
+    // the unchanged lines between them, which -U0 alone does not undo.
+    `--inter-hunk-context=0`,
+    diffBase.commit,
+    `--`,
+    source,
+  ).matchAll(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gm)) {
+    const start = Number(match[1])
+    for (let line = start; line < start + Number(match[2] ?? 1); line += 1)
+      lines.add(line)
+  }
+  return lines
+}
