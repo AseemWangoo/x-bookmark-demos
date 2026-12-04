@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createRequire } from "node:module";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const root = join(import.meta.dir, "..");
@@ -30,6 +30,8 @@ describe("vendored @tanstack/oracles", () => {
     const lock = readFileSync(join(root, "bun.lock"), "utf8");
     expect(lock.includes("oracles-0.0.1.tgz")).toBe(false);
     expect(lock.includes("file:./vendor/tanstack-oracles")).toBe(true);
+    expect(existsSync(join(root, "vendor/tanstack-oracles/dist/esm/index.js"))).toBe(true);
+    expect(existsSync(join(root, "vendor/tanstack-oracles/dist/esm/index.d.ts"))).toBe(true);
   });
 
   test("oracleProperty resolves the pinned vitest", () => {

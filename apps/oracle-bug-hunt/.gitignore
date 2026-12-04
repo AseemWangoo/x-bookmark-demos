@@ -9,6 +9,8 @@ lerna-debug.log*
 
 node_modules
 dist
+!vendor/tanstack-oracles/dist/
+!vendor/tanstack-oracles/dist/**
 dist-ssr
 *.local
 
