@@ -13,6 +13,13 @@
       "url": "https://x.com/deepseek_ai/status/2121247896918253875",
       "source": "trending",
       "date": "2026-11-16"
+    },
+    {
+      "id": "microsoft-freehand",
+      "title": "Freehand (Microsoft Research open-source coding-agent harness: one bash tool, ~200-word prompt, model-editable history, token/cost/time meter)",
+      "url": "https://x.com/rohanpaul_ai/status/2129429322507436078",
+      "source": "trending",
+      "date": "2026-12-07"
     }
   ],
   "approved": [
@@ -117,7 +124,7 @@
     },
     {
       "id": "vercel-ui-sdk",
-      "title": "UI SDK (Vercel \u00d7 shadcn: 50+ agent-composable UI behaviors across React/Vue/Svelte/Solid/Web Components, WebMCP built in)",
+      "title": "UI SDK (Vercel × shadcn: 50+ agent-composable UI behaviors across React/Vue/Svelte/Solid/Web Components, WebMCP built in)",
       "url": "https://x.com/vercel/status/2120950020249895314",
       "source": "trending",
       "date": "2026-11-13",
