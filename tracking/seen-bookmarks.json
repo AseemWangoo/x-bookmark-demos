@@ -15,13 +15,6 @@
       "date": "2026-11-16"
     },
     {
-      "id": "qwen4-35b-a3b",
-      "title": "Qwen4-35B-A3B (Alibaba Qwen open-weight MoE: 35B total / ~3B active, Apache 2.0, vision + video, 1M context; Ollama qwen4:35b-a3b, OpenRouter qwen/qwen4-35b-a3b)",
-      "url": "https://x.com/i/trending/2129798927415415124",
-      "source": "trending",
-      "date": "2026-12-09"
-    },
-    {
       "id": "sculta",
       "title": "Sculta (wrong-nebula: ~1.7 MB pure-Rust headless 3D modeling engine for AI agents; Sculta-Pipe DSL, CLI, WASM, MCP server; npx sculta-3d)",
       "url": "https://x.com/WrongNebula/status/2130342096062353721",
@@ -218,6 +211,15 @@
       "date": "2026-12-07",
       "approved": "2026-12-07",
       "slug": "freehand-meter-lab"
+    },
+    {
+      "id": "qwen4-35b-a3b",
+      "title": "Qwen4-35B-A3B (Alibaba Qwen open-weight MoE: 35B total / ~3B active, Apache 2.0, vision + video, 1M context; Ollama qwen4:35b-a3b, OpenRouter qwen/qwen4-35b-a3b)",
+      "url": "https://x.com/i/trending/2129798927415415124",
+      "source": "trending",
+      "date": "2026-12-09",
+      "approved": "2026-12-11",
+      "slug": "qwen4-screenshot-to-issue"
     }
   ],
   "skipped": []
