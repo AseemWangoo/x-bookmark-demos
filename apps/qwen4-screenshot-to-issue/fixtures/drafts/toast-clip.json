@@ -1,0 +1,31 @@
+{
+  "id": "toast-clip",
+  "label": "Toast clip",
+  "kind": "clip",
+  "media": "clips/toast-clip.mp4",
+  "alt": "Fixture clip of a settings page. The Notifications row says On while the switch is off, and an error toast slides up until the sticky header covers it.",
+  "note": "Authored recorded fixture for sampled frames. The meter numbers were not measured on a live model. The clip is sent as frames, not as a video file.",
+  "draft": {
+    "title": "Save toast slides under the header and Notifications says On while the switch is off",
+    "steps": [
+      "Open Settings.",
+      "Read the Notifications row: the text says On and the switch sits to the left, off.",
+      "Press Save.",
+      "Watch the toast move upward."
+    ],
+    "expected": "The switch matches the On label, and the toast stays below the sticky header until it is dismissed.",
+    "actual": "The label says On while the switch is off. Across the sampled frames the toast rises until the header covers the message and only a sliver remains.",
+    "labels": ["bug", "ui", "settings"]
+  },
+  "meter": {
+    "ttftMs": 620,
+    "tokensPerSec": 74.2,
+    "elapsedMs": 2680,
+    "outputTokens": 151,
+    "source": "recorded",
+    "counter": "recorded fixture",
+    "reasoning": "low",
+    "provider": "recorded",
+    "model": "qwen4-35b-a3b"
+  }
+}

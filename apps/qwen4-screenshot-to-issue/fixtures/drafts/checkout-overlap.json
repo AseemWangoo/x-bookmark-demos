@@ -1,0 +1,31 @@
+{
+  "id": "checkout-overlap",
+  "label": "Checkout overlap",
+  "kind": "image",
+  "media": "screenshots/checkout-overlap.png",
+  "alt": "Fixture screenshot of a checkout page. The sticky pay bar covers the $48.00 order total and the button reads Pay $0.00. The line items are a ceramic mug at $18.00 and a linen tote at $30.00.",
+  "note": "Authored recorded fixture. The meter numbers were not measured on a live model.",
+  "draft": {
+    "title": "Checkout pay bar covers the $48.00 total and the button says Pay $0.00",
+    "steps": [
+      "Add the ceramic mug ($18.00) and the linen tote ($30.00).",
+      "Open checkout.",
+      "Read the order total along the bottom edge of the summary.",
+      "Read the label on the pay button."
+    ],
+    "expected": "The $48.00 total stays fully visible above the pay bar, and the button charges $48.00.",
+    "actual": "The pay bar covers the total. The button reads Pay $0.00 while the two line items still add up to $48.00.",
+    "labels": ["bug", "ui", "checkout"]
+  },
+  "meter": {
+    "ttftMs": 480,
+    "tokensPerSec": 86.4,
+    "elapsedMs": 2140,
+    "outputTokens": 143,
+    "source": "recorded",
+    "counter": "recorded fixture",
+    "reasoning": "low",
+    "provider": "recorded",
+    "model": "qwen4-35b-a3b"
+  }
+}
