@@ -1,0 +1,30 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+# This app's Vite build output. If a vendored or third-party dist/ is added
+# later, re-include it with a negation (see apps/oracle-bug-hunt/.gitignore,
+# the lesson from PR #21). This app does not ship a vendored dist tree.
+dist
+dist-ssr
+*.local
+
+# Copied at dev/build from node_modules/sculta-3d. The package stays a registry dependency.
+public/sculta.wasm
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
