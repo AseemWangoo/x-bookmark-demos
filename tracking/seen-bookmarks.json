@@ -20,6 +20,13 @@
       "url": "https://x.com/i/trending/2129798927415415124",
       "source": "trending",
       "date": "2026-12-09"
+    },
+    {
+      "id": "sculta",
+      "title": "Sculta (wrong-nebula: ~1.7 MB pure-Rust headless 3D modeling engine for AI agents; Sculta-Pipe DSL, CLI, WASM, MCP server; npx sculta-3d)",
+      "url": "https://x.com/WrongNebula/status/2130342096062353721",
+      "source": "trending",
+      "date": "2026-12-11"
     }
   ],
   "approved": [
