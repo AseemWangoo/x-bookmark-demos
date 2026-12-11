@@ -34,4 +34,5 @@ bun install && bun run dev
 | Ergo Fix Loop | [Amazon Ergo, @JeffBezos](https://x.com/JeffBezos/status/2127828099622695164) | https://github.com/AseemWangoo/x-bookmark-demos/pull/20 |
 | Oracle Bug Hunt | [TanStack Oracles, @tan_stack](https://x.com/tan_stack/status/2128576101886918883) | https://github.com/AseemWangoo/x-bookmark-demos/pull/21 |
 | Freehand Meter Lab | [Microsoft Freehand, @rohanpaul_ai](https://x.com/rohanpaul_ai/status/2129429322507436078) | https://github.com/AseemWangoo/x-bookmark-demos/pull/22 |
+| Sculta Part Forge | [Sculta, @WrongNebula](https://x.com/WrongNebula/status/2130342096062353721) | https://github.com/AseemWangoo/x-bookmark-demos/pull/23 |
 | Qwen4 Screenshot to Issue | [Qwen4-35B-A3B](https://x.com/i/trending/2129798927415415124) | https://github.com/AseemWangoo/x-bookmark-demos/pull/24 |
