@@ -36,3 +36,4 @@ bun install && bun run dev
 | Freehand Meter Lab | [Microsoft Freehand, @rohanpaul_ai](https://x.com/rohanpaul_ai/status/2129429322507436078) | https://github.com/AseemWangoo/x-bookmark-demos/pull/22 |
 | Sculta Part Forge | [Sculta, @WrongNebula](https://x.com/WrongNebula/status/2130342096062353721) | https://github.com/AseemWangoo/x-bookmark-demos/pull/23 |
 | Qwen4 Screenshot to Issue | [Qwen4-35B-A3B](https://x.com/i/trending/2129798927415415124) | https://github.com/AseemWangoo/x-bookmark-demos/pull/24 |
+| Nano Banana Layers | [Nano Banana 3](https://x.com/i/trending/2131488042263224500) | https://github.com/AseemWangoo/x-bookmark-demos/pull/25 |
