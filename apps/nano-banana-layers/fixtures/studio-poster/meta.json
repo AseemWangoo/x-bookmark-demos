@@ -1,0 +1,45 @@
+{
+  "id": "studio-poster",
+  "label": "Night market poster",
+  "alt": "Hand-authored poster with a lamp, ribbon, ticket, and a pixel word",
+  "provenance": "recorded fixture (hand-authored)",
+  "width": 720,
+  "height": 960,
+  "aspectRatio": "3:4",
+  "layers": [
+    {
+      "file": "layer_0.png",
+      "name": "Inpainted background",
+      "kind": "background",
+      "mime": "image/png"
+    },
+    {
+      "file": "layer_1.png",
+      "name": "Lamp",
+      "kind": "foreground",
+      "mime": "image/png"
+    },
+    {
+      "file": "layer_2.png",
+      "name": "Ticket",
+      "kind": "foreground",
+      "mime": "image/png"
+    },
+    {
+      "file": "layer_3.png",
+      "name": "Ribbon",
+      "kind": "foreground",
+      "mime": "image/png"
+    },
+    {
+      "file": "layer_4.png",
+      "name": "Pixel word",
+      "kind": "text-raster",
+      "mime": "image/png"
+    }
+  ],
+  "svg": {
+    "file": "layers.svg",
+    "provenance": "recorded fixture (hand-authored)"
+  }
+}

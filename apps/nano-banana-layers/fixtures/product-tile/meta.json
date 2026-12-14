@@ -1,0 +1,33 @@
+{
+  "id": "product-tile",
+  "label": "Batch tile",
+  "alt": "Hand-authored product tile with a bottle shape and a badge",
+  "provenance": "recorded fixture (hand-authored)",
+  "width": 640,
+  "height": 640,
+  "aspectRatio": "1:1",
+  "layers": [
+    {
+      "file": "layer_0.png",
+      "name": "Inpainted background",
+      "kind": "background",
+      "mime": "image/png"
+    },
+    {
+      "file": "layer_1.png",
+      "name": "Bottle",
+      "kind": "foreground",
+      "mime": "image/png"
+    },
+    {
+      "file": "layer_2.png",
+      "name": "Badge",
+      "kind": "foreground",
+      "mime": "image/png"
+    }
+  ],
+  "svg": {
+    "file": "layers.svg",
+    "provenance": "recorded fixture (hand-authored)"
+  }
+}
