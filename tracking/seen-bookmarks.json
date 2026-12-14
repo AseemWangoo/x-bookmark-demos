@@ -13,13 +13,6 @@
       "url": "https://x.com/deepseek_ai/status/2121247896918253875",
       "source": "trending",
       "date": "2026-11-16"
-    },
-    {
-      "id": "nano-banana-3",
-      "title": "Nano Banana 3 (Google image model: split images into editable layers, transparent PNG/SVG output, exact hex colors and fonts)",
-      "url": "https://x.com/i/trending/2131488042263224500",
-      "source": "trending",
-      "date": "2026-12-14"
     }
   ],
   "approved": [
@@ -229,6 +222,15 @@
       "date": "2026-12-11",
       "approved": "2026-12-11",
       "slug": "sculta-part-forge"
+    },
+    {
+      "id": "nano-banana-3",
+      "title": "Nano Banana 3 (Google image model: split images into editable layers, transparent PNG/SVG output, exact hex colors and fonts)",
+      "url": "https://x.com/i/trending/2131488042263224500",
+      "source": "trending",
+      "date": "2026-12-14",
+      "approved": "2026-12-14",
+      "slug": "nano-banana-layers"
     }
   ],
   "skipped": []
