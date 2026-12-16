@@ -1,0 +1,56 @@
+{
+  "provenance": "recorded fixture (hand-authored)",
+  "latencyMs": 305,
+  "latencyLabel": "recorded fixture latency",
+  "usage": {
+    "total_input_tokens": 1720,
+    "total_output_tokens": 0,
+    "total_tokens": 1720,
+    "input_tokens_by_modality": [
+      {
+        "modality": "audio",
+        "tokens": 1720
+      }
+    ]
+  },
+  "answers": {
+    "queue": {
+      "type": "choice",
+      "choice": "spam",
+      "probabilities": {
+        "billing": 0.02,
+        "bug": 0.02,
+        "sales": 0.02,
+        "spam": 0.94
+      },
+      "confidence": 0.94
+    },
+    "needs_human": {
+      "type": "noul",
+      "noul": 0.09,
+      "confidence": 0.91,
+      "yes": false
+    },
+    "urgency": {
+      "type": "score",
+      "score": 1.21,
+      "display": 2.21,
+      "displayNote": "Shown as score + 1. Score levels are indexed from 0.",
+      "probabilities": {
+        "0": 0.2,
+        "1": 0.52,
+        "2": 0.18,
+        "3": 0.07,
+        "4": 0.03
+      },
+      "legend": {
+        "0": "Not urgent.",
+        "1": "Low urgency.",
+        "2": "Normal urgency.",
+        "3": "High urgency.",
+        "4": "Critical, act now."
+      },
+      "confidence": 0.52
+    }
+  }
+}
