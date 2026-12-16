@@ -32,6 +32,9 @@ export function createApp(options: AppOptions = {}) {
       if (request.method === "GET" && url.pathname.startsWith("/fixtures/media/")) {
         return serveMedia(mediaRoot, url.pathname);
       }
+      if (request.method === "GET" && url.pathname.startsWith("/fixtures/previews/")) {
+        return servePreview(previewRoot(mediaRoot), url.pathname);
+      }
       if (request.method === "POST" && url.pathname === "/api/decide") {
         return decide(request, env, mediaRoot, options.caller);
       }
@@ -42,6 +45,10 @@ export function createApp(options: AppOptions = {}) {
 
 function defaultMediaRoot(): string {
   return resolve(import.meta.dir, "../fixtures/media");
+}
+
+function previewRoot(mediaRoot: string): string {
+  return resolve(mediaRoot, "../previews");
 }
 
 async function statusPayload(env: AppEnv, mediaRoot: string): Promise<StatusPayload> {
@@ -84,6 +91,24 @@ async function serveMedia(mediaRoot: string, pathname: string): Promise<Response
   return new Response(file, {
     headers: { "content-type": sample?.mime ?? "application/octet-stream" },
   });
+}
+
+async function servePreview(root: string, pathname: string): Promise<Response> {
+  const name = safeMediaName(pathname.replace("/fixtures/previews/", "/fixtures/media/"));
+  if (!name || !name.endsWith(".png")) return Response.json({ error: "Not found" }, { status: 404 });
+  const sampleName = name.slice(0, -".png".length);
+  const sample = sampleByName(sampleName);
+  if (!sample || (sample.mime !== "application/pdf" && sample.mime !== "video/mp4")) {
+    return Response.json({ error: "Not found" }, { status: 404 });
+  }
+  const full = resolve(root, name);
+  const rootResolved = resolve(root);
+  if (full !== rootResolved && !full.startsWith(`${rootResolved}${sep}`)) {
+    return Response.json({ error: "Not found" }, { status: 404 });
+  }
+  const file = Bun.file(full);
+  if (!(await file.exists())) return Response.json({ error: "Not found" }, { status: 404 });
+  return new Response(file, { headers: { "content-type": "image/png" } });
 }
 
 function safeMediaName(pathname: string): string | null {

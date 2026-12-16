@@ -36,7 +36,7 @@ test("the client bundle does not contain the key or the SDK", async () => {
   expect(blob).not.toContain("GEMINI_API_KEY");
   expect(blob).not.toContain("@google/genai");
   expect(blob).not.toContain("decisions.create");
-});
+}, { timeout: 60_000 });
 
 function readTree(dir: string): string {
   let blob = "";

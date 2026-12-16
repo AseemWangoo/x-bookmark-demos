@@ -9,6 +9,8 @@ import { spawnOwned } from "../server/proc.ts";
 const root = join(import.meta.dir, "..");
 const mediaDir = join(root, "fixtures/media");
 const resultsDir = join(root, "fixtures/results");
+const previewDir = join(root, "fixtures/previews");
+const previewsOnly = process.argv.includes("--previews-only");
 
 const FONT: Record<string, number[]> = {
   A: [0b01110, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001],
@@ -130,7 +132,20 @@ class Raster {
 
 await mkdir(mediaDir, { recursive: true });
 await mkdir(resultsDir, { recursive: true });
+await mkdir(previewDir, { recursive: true });
 
+if (previewsOnly) {
+  for (const sample of SAMPLES) {
+    const preview = previewPng(sample);
+    if (!preview) continue;
+    await writeFile(join(previewDir, `${sample.name}.png`), preview);
+    console.log(`preview ${sample.name}`);
+  }
+} else {
+  await writeSamples();
+}
+
+async function writeSamples(): Promise<void> {
 for (const sample of SAMPLES) {
   if (sample.mime === "application/pdf") {
     await writeFile(join(mediaDir, sample.name), buildPdf(sample));
@@ -143,8 +158,17 @@ for (const sample of SAMPLES) {
   } else {
     throw new Error(`No generator for ${sample.mime}`);
   }
+  const preview = previewPng(sample);
+  if (preview) await writeFile(join(previewDir, `${sample.name}.png`), preview);
   await writeFile(join(resultsDir, `${sample.name}.json`), `${JSON.stringify(recordedDocument(sample), null, 2)}\n`);
   console.log(sample.name);
+}
+}
+
+function previewPng(sample: SampleSpec): Uint8Array | null {
+  if (sample.mime === "application/pdf") return drawStill(sample).png();
+  if (sample.mime === "video/mp4") return drawFrame(sample, 0, 12).png();
+  return null;
 }
 
 function drawStill(sample: SampleSpec): Raster {

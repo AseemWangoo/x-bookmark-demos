@@ -274,18 +274,27 @@ export default function App() {
         </aside>
 
         <section className="scroll-pane rounded-xl bg-card p-4 ring-1 ring-foreground/10">
-          {selected && selectedHit ? (
-            <ResultDetail file={selected} hit={selectedHit} />
-          ) : selected ? (
-            <div>
-              <h2 className="text-lg font-medium">{selected.title}</h2>
+          {selected ? (
+            <article>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <p className="text-xs tracking-wide text-muted-foreground uppercase">{selected.blockType}</p>
+                  <h2 className="text-lg font-medium">{selected.title}</h2>
+                </div>
+                {selectedHit ? <Badge variant="outline">{selectedHit.provenance}</Badge> : null}
+              </div>
               <p className="mt-1 text-sm text-muted-foreground">{selected.note}</p>
-              <Preview file={selected} />
+              {selectedHit?.fallback ? <p className="mt-2 text-sm">{selectedHit.fallback.notice}</p> : null}
+              <Preview key={selected.id} file={selected} />
               {errors[selected.id] ? <p className="mt-3 text-sm text-destructive">{errors[selected.id]}</p> : null}
-              <Button className="mt-4" type="button" size="sm" disabled={running} onClick={() => void runFiles([selected])}>
-                Route this file
-              </Button>
-            </div>
+              {selectedHit ? (
+                <DecisionFacts hit={selectedHit} />
+              ) : (
+                <Button className="mt-4" type="button" size="sm" disabled={running} onClick={() => void runFiles([selected])}>
+                  Route this file
+                </Button>
+              )}
+            </article>
           ) : (
             <div className="flex h-full min-h-48 flex-col justify-center">
               <h2 className="text-lg font-medium">Drop a voicemail, invoice, screenshot, or clip.</h2>
@@ -368,37 +377,69 @@ function DropZone({ onFiles, disabled }: { onFiles: (files: FileList | File[]) =
   );
 }
 
+function stillUrl(file: DeskFile): string | null {
+  if (!file.sample) return null;
+  if (file.blockType !== "document" && file.blockType !== "video") return null;
+  return `/fixtures/previews/${encodeURIComponent(`${file.name}.png`)}`;
+}
+
 function Preview({ file }: { file: DeskFile }) {
+  const still = stillUrl(file);
   if (file.blockType === "image") {
-    return <img className="mt-3 max-h-52 rounded-md border border-border" src={file.previewUrl} alt={file.note} />;
+    return (
+      <img
+        data-preview
+        className="mt-3 max-h-52 rounded-md border border-border bg-card"
+        src={file.previewUrl}
+        alt={file.note}
+      />
+    );
   }
   if (file.blockType === "video") {
-    return <video className="mt-3 max-h-52 rounded-md border border-border" src={file.previewUrl} controls muted />;
+    return (
+      <video
+        data-preview
+        className="mt-3 max-h-52 w-full rounded-md border border-border bg-card"
+        src={file.previewUrl}
+        poster={still ?? undefined}
+        controls
+        muted
+        loop
+        playsInline
+        preload="metadata"
+      />
+    );
   }
   if (file.blockType === "audio") {
-    return <audio className="mt-3 w-full" src={file.previewUrl} controls />;
+    return <audio data-preview className="mt-3 w-full" src={file.previewUrl} controls preload="metadata" />;
+  }
+  if (still) {
+    return (
+      <img
+        data-preview
+        className="mt-3 max-h-52 rounded-md border border-border bg-card"
+        src={still}
+        alt={file.note}
+      />
+    );
   }
   return (
-    <iframe className="mt-3 h-52 w-full rounded-md border border-border" title={file.title} src={file.previewUrl} />
+    <div data-preview className="mt-3 rounded-md border border-border bg-card px-4 py-6 text-sm">
+      <p className="font-medium">PDF</p>
+      <p className="mt-1 text-muted-foreground">{file.name}</p>
+      <a className="mt-2 inline-block underline" href={file.previewUrl}>
+        Open file
+      </a>
+    </div>
   );
 }
 
-function ResultDetail({ file, hit }: { file: DeskFile; hit: DecideHit }) {
+function DecisionFacts({ hit }: { hit: DecideHit }) {
   const queue = hit.answers.queue;
   const noul = hit.answers.needs_human;
   const urgency = hit.answers.urgency;
   return (
-    <article>
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <p className="text-xs tracking-wide text-muted-foreground uppercase">{file.blockType}</p>
-          <h2 className="text-lg font-medium">{file.title}</h2>
-        </div>
-        <Badge variant="outline">{hit.provenance}</Badge>
-      </div>
-      <p className="mt-1 text-sm text-muted-foreground">{file.note}</p>
-      {hit.fallback ? <p className="mt-2 text-sm">{hit.fallback.notice}</p> : null}
-      <Preview file={file} />
+    <>
       <div className="mt-4 grid gap-3 sm:grid-cols-3">
         <div>
           <h3 className="text-xs text-muted-foreground">Queue</h3>
@@ -456,7 +497,7 @@ function ResultDetail({ file, hit }: { file: DeskFile; hit: DecideHit }) {
           </dd>
         </div>
       </dl>
-    </article>
+    </>
   );
 }
 
