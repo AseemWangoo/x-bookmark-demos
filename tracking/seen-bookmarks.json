@@ -13,6 +13,13 @@
       "url": "https://x.com/deepseek_ai/status/2121247896918253875",
       "source": "trending",
       "date": "2026-11-16"
+    },
+    {
+      "id": "gemini-decision-2",
+      "title": "Gemini Decision 2 (Google's SOTA decision model: native image/audio/video/PDF/text inputs, $0.10/1M input, $0 output, 120-170ms, 256K context; live in AI Studio)",
+      "url": "https://x.com/OfficialLoganK/status/2132955991616741488",
+      "source": "trending",
+      "date": "2026-12-16"
     }
   ],
   "approved": [
