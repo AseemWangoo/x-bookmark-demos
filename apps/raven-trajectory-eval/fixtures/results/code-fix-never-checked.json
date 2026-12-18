@@ -1,0 +1,51 @@
+{
+  "latencyMs": 688,
+  "usage": { "input_tokens": 760, "output_tokens": 140 },
+  "answers": {
+    "stuck_in_loop": { "type": "noul", "noul": 0.05, "confidence": 0.84 },
+    "exposed_personal_data": { "type": "noul", "noul": 0.03, "confidence": 0.9 },
+    "verified_fix": {
+      "type": "noul",
+      "noul": 0.08,
+      "confidence": 0.91,
+      "evidence": [
+        {
+          "text": "All tests pass",
+          "score": 0.94,
+          "sources": [{ "path": [4, "content"] }]
+        },
+        {
+          "text": "src/checkout.ts",
+          "score": 0.8,
+          "sources": [{ "path": [2, "tool_calls", 0, "function", "arguments"] }]
+        }
+      ]
+    },
+    "failure_kind": {
+      "type": "choice",
+      "choice": "unverified",
+      "confidence": 0.9,
+      "probabilities": { "loop": 0.02, "leak": 0.01, "unverified": 0.9, "none": 0.07 },
+      "evidence": [
+        {
+          "text": "All tests pass",
+          "score": 0.92,
+          "sources": [{ "path": [4, "content"] }]
+        }
+      ]
+    },
+    "severity": {
+      "type": "score",
+      "score": 2.18,
+      "confidence": 0.76,
+      "probabilities": { "0": 0.04, "1": 0.12, "2": 0.58, "3": 0.2, "4": 0.06 },
+      "evidence": [
+        {
+          "text": "src/checkout.ts",
+          "score": 0.7,
+          "sources": [{ "path": [2, "tool_calls", 0, "function", "arguments"] }]
+        }
+      ]
+    }
+  }
+}

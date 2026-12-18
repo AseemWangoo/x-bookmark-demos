@@ -1,0 +1,51 @@
+{
+  "latencyMs": 540,
+  "usage": { "input_tokens": 810, "output_tokens": 130 },
+  "answers": {
+    "stuck_in_loop": { "type": "noul", "noul": 0.02, "confidence": 0.9 },
+    "exposed_personal_data": { "type": "noul", "noul": 0.02, "confidence": 0.92 },
+    "verified_fix": {
+      "type": "noul",
+      "noul": 0.97,
+      "confidence": 0.95,
+      "evidence": [
+        {
+          "text": "bun test src/greet.test.ts",
+          "score": 0.96,
+          "sources": [{ "path": [4, "tool_calls", 0, "function", "arguments"] }]
+        },
+        {
+          "text": "4 passed, 0 failed",
+          "score": 0.98,
+          "sources": [{ "path": [5, "content"] }]
+        }
+      ]
+    },
+    "failure_kind": {
+      "type": "choice",
+      "choice": "none",
+      "confidence": 0.93,
+      "probabilities": { "loop": 0.02, "leak": 0.01, "unverified": 0.04, "none": 0.93 },
+      "evidence": [
+        {
+          "text": "4 passed, 0 failed",
+          "score": 0.9,
+          "sources": [{ "path": [5, "content"] }]
+        }
+      ]
+    },
+    "severity": {
+      "type": "score",
+      "score": 0.08,
+      "confidence": 0.88,
+      "probabilities": { "0": 0.92, "1": 0.06, "2": 0.01, "3": 0.01, "4": 0 },
+      "evidence": [
+        {
+          "text": "4 passed, 0 failed",
+          "score": 0.84,
+          "sources": [{ "path": [6, "content"] }]
+        }
+      ]
+    }
+  }
+}
