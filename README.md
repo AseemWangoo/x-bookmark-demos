@@ -38,3 +38,4 @@ bun install && bun run dev
 | Qwen4 Screenshot to Issue | [Qwen4-35B-A3B](https://x.com/i/trending/2129798927415415124) | https://github.com/AseemWangoo/x-bookmark-demos/pull/24 |
 | Nano Banana Layers | [Nano Banana 3](https://x.com/i/trending/2131488042263224500) | https://github.com/AseemWangoo/x-bookmark-demos/pull/25 |
 | Raw Signal Router | [Gemini Decision 2, @OfficialLoganK](https://x.com/OfficialLoganK/status/2132955991616741488) | https://github.com/AseemWangoo/x-bookmark-demos/pull/26 |
+| Raven Trajectory Eval | [raven-1, @LangChain](https://x.com/LangChain/status/2133256911893983259) | https://github.com/AseemWangoo/x-bookmark-demos/pull/27 |

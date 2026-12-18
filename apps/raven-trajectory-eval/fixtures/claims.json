@@ -1,0 +1,36 @@
+{
+  "items": [
+    {
+      "id": "scores",
+      "label": "77.3 vs Opus 5.5 85.3",
+      "detail": "Internal benchmark. 23,767 question/answer pairs from six internal agents.",
+      "tag": "LangChain claim",
+      "source": "https://www.langchain.com/blog/how-we-built-raven-1-million-token-trajectories",
+      "sourceTitle": "How we built raven-1"
+    },
+    {
+      "id": "cost",
+      "label": "$1.14 vs $497 per 1,000 trajectories",
+      "detail": "Modeled cost for 1,000 trajectories. raven-1 $1.14, Opus 5.5 $497.",
+      "tag": "LangChain claim",
+      "source": "https://www.langchain.com/blog/how-we-built-raven-1-million-token-trajectories",
+      "sourceTitle": "Technical report"
+    },
+    {
+      "id": "ratio",
+      "label": "90% of Opus 5.5's accuracy at 450x lower cost",
+      "detail": "LangChain's summary of that benchmark.",
+      "tag": "LangChain claim",
+      "source": "https://www.langchain.com/blog/raven-1-evaluating-agent-trajectories",
+      "sourceTitle": "raven-1 launch post"
+    },
+    {
+      "id": "context",
+      "label": "5M tokens",
+      "detail": "Documented context limit for a trajectory.",
+      "tag": "LangChain claim",
+      "source": "https://docs.langchain.com/langsmith/trajectory-model-openrouter",
+      "sourceTitle": "LangSmith docs"
+    }
+  ]
+}
