@@ -240,6 +240,15 @@
       "date": "2026-12-16",
       "approved": "2026-12-16",
       "slug": "raw-signal-router"
+    },
+    {
+      "id": "langchain-raven-1",
+      "title": "raven-1 (LangChain Trajectory Model: evaluates agent trajectories, yes/no, multiple-choice and scored questions with evidence spans; free on OpenRouter as langchain/raven-1:free)",
+      "url": "https://x.com/LangChain/status/2133256911893983259",
+      "source": "trending",
+      "date": "2026-12-18",
+      "approved": "2026-12-18",
+      "slug": "raven-trajectory-eval"
     }
   ],
   "skipped": []
