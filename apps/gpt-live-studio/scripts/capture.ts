@@ -61,6 +61,7 @@ try {
   await page.locator("[data-callout]").first().waitFor({ timeout: 10_000 });
   await page.getByText("lookup_service_owner(api-gateway)").first().waitFor();
   await page.locator("[data-cost]").getByText("Session cost · estimated from published pricing").waitFor();
+  await page.locator("[data-cost]").getByText("seconds from simulated usage events (hand-authored)").waitFor();
   await page.locator("[data-waveform]").waitFor();
   await page.waitForTimeout(2500);
   await page.getByText("Billing API writes to the ledger DB.").waitFor({ timeout: 12_000 });
@@ -79,13 +80,43 @@ try {
 
 if (!webm) throw new Error("Playwright did not write a video.");
 const mp4 = join(mediaDir, "simulated-run.mp4");
-await transcode(webm, mp4);
+const trimSeconds = await leadingBlankSeconds(webm);
+await transcode(webm, mp4, trimSeconds);
 await assertFramesLit(mp4);
+await assertFirstFramePainted(mp4);
 await rm(videoDir, { recursive: true, force: true });
 
 console.log("captured media/studio.png and media/simulated-run.mp4");
 
-async function transcode(input: string, output: string): Promise<void> {
+async function leadingBlankSeconds(input: string): Promise<number> {
+  const frameDir = await mkdtemp(join(tmpdir(), "gpt-live-lead-"));
+  const proc = spawnOwned(
+    ["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", input, "-vf", "fps=25", "-frames:v", "40", join(frameDir, "f%03d.png")],
+    { cwd: root, env: process.env },
+  );
+  const timer = setTimeout(() => proc.stop(), 20_000);
+  try {
+    const code = await proc.exited;
+    if (code !== 0) throw new Error(`lead-in extract exited ${code}`);
+  } finally {
+    clearTimeout(timer);
+  }
+  let index = 0;
+  while (true) {
+    const frame = join(frameDir, `f${String(index + 1).padStart(3, "0")}.png`);
+    if (!(await Bun.file(frame).exists())) break;
+    const white = await whitenessOf(frame);
+    if (white < 0.97) {
+      await rm(frameDir, { recursive: true, force: true });
+      return index / 25;
+    }
+    index += 1;
+  }
+  await rm(frameDir, { recursive: true, force: true });
+  throw new Error("Recording never painted the workbench.");
+}
+
+async function transcode(input: string, output: string, trimSeconds: number): Promise<void> {
   const proc = spawnOwned(
     [
       "ffmpeg",
@@ -93,6 +124,8 @@ async function transcode(input: string, output: string): Promise<void> {
       "-loglevel",
       "error",
       "-y",
+      "-ss",
+      trimSeconds.toFixed(3),
       "-i",
       input,
       "-c:v",
@@ -117,6 +150,26 @@ async function transcode(input: string, output: string): Promise<void> {
 async function assertNotBlank(png: string): Promise<void> {
   const dark = await darknessOf(png);
   if (dark > 0.85) throw new Error(`Screenshot is mostly black (${dark.toFixed(2)}).`);
+  const white = await whitenessOf(png);
+  if (white > 0.97) throw new Error(`Screenshot is mostly white (${white.toFixed(2)}).`);
+}
+
+async function assertFirstFramePainted(mp4: string): Promise<void> {
+  const frame = join(tmpdir(), `gpt-live-first-${crypto.randomUUID()}.png`);
+  const proc = spawnOwned(
+    ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", mp4, "-frames:v", "1", frame],
+    { cwd: root, env: process.env },
+  );
+  const timer = setTimeout(() => proc.stop(), 15_000);
+  try {
+    const code = await proc.exited;
+    if (code !== 0) throw new Error(`first frame extract exited ${code}`);
+  } finally {
+    clearTimeout(timer);
+  }
+  const white = await whitenessOf(frame);
+  await rm(frame, { force: true });
+  if (white > 0.97) throw new Error(`First video frame is still blank white (${white.toFixed(2)}).`);
 }
 
 async function assertFramesLit(mp4: string): Promise<void> {
@@ -138,6 +191,8 @@ async function assertFramesLit(mp4: string): Promise<void> {
     count += 1;
     const dark = await darknessOf(join(frameDir, frame));
     if (dark > 0.85) throw new Error(`${frame} is mostly black (${dark.toFixed(2)}).`);
+    const white = await whitenessOf(join(frameDir, frame));
+    if (white > 0.97) throw new Error(`${frame} is mostly white (${white.toFixed(2)}).`);
   }
   if (count < 3) throw new Error(`Expected several video frames, got ${count}.`);
   await rm(frameDir, { recursive: true, force: true });
@@ -170,4 +225,33 @@ async function darknessOf(png: string): Promise<number> {
     if (red < 16 && green < 16 && blue < 16) black += 1;
   }
   return black / count;
+}
+
+async function whitenessOf(png: string): Promise<number> {
+  const sample = join(tmpdir(), `gpt-live-white-${crypto.randomUUID()}.rgb`);
+  const width = 160;
+  const height = 90;
+  const proc = spawnOwned(
+    ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", png, "-vf", `scale=${width}:${height}`, "-f", "rawvideo", "-pix_fmt", "rgb24", sample],
+    { cwd: root, env: process.env },
+  );
+  const timer = setTimeout(() => proc.stop(), 15_000);
+  try {
+    const code = await proc.exited;
+    if (code !== 0) throw new Error(`white sample exited ${code}`);
+  } finally {
+    clearTimeout(timer);
+  }
+  const pixels = new Uint8Array(await Bun.file(sample).arrayBuffer());
+  await rm(sample, { force: true });
+  const count = Math.floor(pixels.length / 3);
+  if (count < width * height * 0.9) throw new Error("frame decode was short");
+  let white = 0;
+  for (let index = 0; index < pixels.length; index += 3) {
+    const red = pixels[index] ?? 0;
+    const green = pixels[index + 1] ?? 0;
+    const blue = pixels[index + 2] ?? 0;
+    if (red > 245 && green > 245 && blue > 245) white += 1;
+  }
+  return white / count;
 }

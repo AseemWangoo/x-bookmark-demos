@@ -11,12 +11,11 @@ import {
   SIMULATED_LABEL,
   SPEECH_EAGERNESS,
   VOICES,
-  modeLabel,
   type SpeechEagerness,
-  type StudioMode,
   type VideoSource,
   type VoiceId,
 } from "../shared/labels.ts";
+import { presentStudio, type StudioPhase } from "../shared/studio.ts";
 import { replayAt, simulatedFixture } from "../shared/simulated.ts";
 import { speakerLabel } from "../shared/transcript.ts";
 import { SketchCanvas, type DrawTool } from "./components/SketchCanvas.tsx";
@@ -35,7 +34,7 @@ type StatusPayload = {
 };
 
 export default function App() {
-  const [mode, setMode] = useState<StudioMode>("simulated");
+  const [phase, setPhase] = useState<StudioPhase>("simulated");
   const [eagerness, setEagerness] = useState<SpeechEagerness>(DEFAULT_EAGERNESS);
   const [voice, setVoice] = useState<VoiceId>(DEFAULT_VOICE);
   const [source, setSource] = useState<VideoSource>("canvas");
@@ -92,12 +91,15 @@ export default function App() {
   }, []);
 
   const sim = useMemo(() => replayAt(elapsedMs), [elapsedMs]);
-  const simulated = mode === "simulated";
-  const label = modeLabel(mode);
+  const view = presentStudio({ phase, liveError });
+  const simulated = !view.liveSessionActive;
+  const label = view.label;
 
-  const liveLocalSeconds = startedAtRef.current ? (now - startedAtRef.current) / 1000 : 0;
-  const liveVideoSeconds =
-    (videoMsRef.current + (shareStartedRef.current && sharing ? now - shareStartedRef.current : 0)) / 1000;
+  const liveLocalSeconds =
+    view.showLiveCostTimer && startedAtRef.current ? (now - startedAtRef.current) / 1000 : 0;
+  const liveVideoSeconds = view.showLiveCostTimer
+    ? (videoMsRef.current + (shareStartedRef.current && sharing ? now - shareStartedRef.current : 0)) / 1000
+    : 0;
   const liveCost = estimateCost({
     usageSeconds: live.usageSeconds,
     localSeconds: liveLocalSeconds,
@@ -112,7 +114,7 @@ export default function App() {
 
   async function startLive() {
     setLiveError(null);
-    setMode("live");
+    setPhase("connecting");
     try {
       const session = await connectLiveSession({
         eagerness,
@@ -130,12 +132,22 @@ export default function App() {
       });
       sessionRef.current = session;
       startedAtRef.current = Date.now();
+      videoMsRef.current = 0;
+      shareStartedRef.current = sharing ? Date.now() : null;
+      setPhase("live");
       attachAnalyser(session.mic);
       if (sharing) await shareLive(source, session);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Live session creation failed.";
+      closeLive(sessionRef.current);
+      sessionRef.current = null;
+      startedAtRef.current = null;
+      videoMsRef.current = 0;
+      setAnalyser(null);
+      setLive(emptyLiveState());
+      setLiveStream(null);
+      setPhase("simulated");
       setLiveError(message);
-      setMode("live");
     }
   }
 
@@ -180,7 +192,7 @@ export default function App() {
 
   async function switchSource(next: VideoSource) {
     setSource(next);
-    if (mode === "live" && sessionRef.current && sharing) {
+    if (phase === "live" && sessionRef.current && sharing) {
       await shareLive(next);
     } else {
       setSharing(true);
@@ -188,7 +200,12 @@ export default function App() {
   }
 
   function playSimulated() {
-    setMode("simulated");
+    closeLive(sessionRef.current);
+    sessionRef.current = null;
+    startedAtRef.current = null;
+    setAnalyser(null);
+    setLive(emptyLiveState());
+    setPhase("simulated");
     setLiveError(null);
     playFromRef.current = 0;
     setElapsedMs(0);
@@ -209,10 +226,11 @@ export default function App() {
     sessionRef.current = null;
     setAnalyser(null);
     startedAtRef.current = null;
+    setPhase("simulated");
   }
 
   return (
-    <div className="studio" data-mode={mode}>
+    <div className="studio" data-mode={view.mode} data-phase={phase}>
       <header className="studio-header">
         <div>
           <div className="studio-kicker">GPT-Live Studio</div>
@@ -226,17 +244,23 @@ export default function App() {
             <Button
               type="button"
               size="sm"
-              variant={mode === "simulated" ? "default" : "ghost"}
-              aria-selected={mode === "simulated"}
+              variant={view.mode === "simulated" ? "default" : "ghost"}
+              aria-selected={view.mode === "simulated"}
               onClick={() => {
-                setMode("simulated");
+                setPhase("simulated");
                 setLiveError(null);
               }}
             >
               Simulated
             </Button>
-            <Button type="button" size="sm" variant={mode === "live" ? "default" : "ghost"} onClick={() => void startLive()}>
-              Live
+            <Button
+              type="button"
+              size="sm"
+              variant={view.mode === "live" ? "default" : "ghost"}
+              disabled={phase === "connecting"}
+              onClick={() => void startLive()}
+            >
+              {phase === "connecting" ? "Connecting" : "Live"}
             </Button>
           </div>
         </div>
@@ -356,19 +380,25 @@ export default function App() {
           <p className="muted">
             Selected {eagerness} / {voice}. Server key {keyConfigured ? "configured" : "missing"}.
           </p>
-          {simulated ? (
-            <Button type="button" onClick={playSimulated} data-play-sim>
-              Play simulated conversation
-            </Button>
-          ) : (
+          {view.showEndLive ? (
             <Button type="button" variant="outline" onClick={() => void endLive()}>
               End live session
+            </Button>
+          ) : (
+            <Button type="button" onClick={playSimulated} data-play-sim>
+              Play simulated conversation
             </Button>
           )}
 
           <div className="cost-meter" data-cost>
             <div className="pane-kicker">Session cost · {cost.pricingLabel}</div>
-            {cost.simulatedLabel ? <Badge variant="secondary">{cost.simulatedLabel}</Badge> : <Badge>{LIVE_LABEL}</Badge>}
+            {cost.simulatedLabel ? (
+              <Badge variant="secondary">{cost.simulatedLabel}</Badge>
+            ) : view.liveSessionActive ? (
+              <Badge>{LIVE_LABEL}</Badge>
+            ) : (
+              <Badge variant="secondary">{SIMULATED_LABEL}</Badge>
+            )}
             <p className="cost-total">{formatUsd(cost.totalUsd)}</p>
             <p>
               {cost.activeSeconds.toFixed(1)}s active · {cost.videoSharedSeconds.toFixed(1)}s video

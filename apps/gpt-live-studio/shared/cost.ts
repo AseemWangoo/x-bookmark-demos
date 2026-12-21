@@ -45,7 +45,7 @@ export function estimateCost(input: CostInput): CostEstimate {
     videoUsd,
     totalUsd: audioUsd + videoUsd,
     source,
-    sourceNote: source === "usage" ? "seconds from session.usage.updated" : "seconds from a local timer",
+    sourceNote: costSourceNote(source, input.simulated),
     pricingLabel: COST_LABEL,
     backendLabel: backendUsd == null ? BACKEND_COST_LABEL : `$${backendUsd.toFixed(4)} from reported usage`,
     simulatedLabel: input.simulated ? SIMULATED_LABEL : null,
@@ -54,4 +54,13 @@ export function estimateCost(input: CostInput): CostEstimate {
 
 export function formatUsd(amount: number): string {
   return `$${amount.toFixed(4)}`;
+}
+
+export function costSourceNote(source: CostSource, simulated: boolean): string {
+  if (simulated) {
+    return source === "usage"
+      ? "seconds from simulated usage events (hand-authored)"
+      : "seconds from a simulated local timer (hand-authored)";
+  }
+  return source === "usage" ? "seconds from session.usage.updated" : "seconds from a local timer";
 }

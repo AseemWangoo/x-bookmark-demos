@@ -34,6 +34,8 @@ test("cost math bills audio and video per second from published rates", () => {
   });
   expect(half.totalUsd).toBeCloseTo(0.03);
   expect(half.simulatedLabel).toBe(SIMULATED_LABEL);
+  expect(half.sourceNote).toBe("seconds from simulated usage events (hand-authored)");
+  expect(half.sourceNote).not.toContain("session.usage.updated");
 });
 
 test("local timer is used when usage seconds are missing", () => {

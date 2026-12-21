@@ -15,4 +15,5 @@ test("simulated fixture is labeled hand-authored everywhere it produces UI state
   const end = replayAt(simulatedFixture().durationMs);
   expect(end.closed).toBe(true);
   expect(end.cost.source).toBe("usage");
+  expect(end.cost.sourceNote).toBe("seconds from simulated usage events (hand-authored)");
 });
