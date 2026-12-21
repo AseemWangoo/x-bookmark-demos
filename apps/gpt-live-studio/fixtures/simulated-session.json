@@ -1,0 +1,61 @@
+{
+  "label": "simulated session (hand-authored)",
+  "model": "gpt-live-1.2",
+  "voice": "marin",
+  "speech_eagerness": "medium",
+  "sessionId": "sim_gpt_live_studio",
+  "durationMs": 16000,
+  "waveform": [0.08, 0.22, 0.51, 0.73, 0.44, 0.18, 0.62, 0.81, 0.35, 0.12, 0.47, 0.69, 0.28, 0.55, 0.77, 0.31, 0.14, 0.42, 0.66, 0.24, 0.58, 0.19, 0.71, 0.39, 0.11, 0.49, 0.64, 0.27, 0.53, 0.16],
+  "events": [
+    { "atMs": 0, "type": "session.started", "session": { "id": "sim_gpt_live_studio", "speech_eagerness": "medium", "audio": { "output": { "voice": "marin" } } } },
+    { "atMs": 200, "type": "share", "source": "canvas", "sharing": true },
+    { "atMs": 600, "type": "session.input_transcript.delta", "delta": "Who owns ", "start_ms": 600, "end_ms": 900 },
+    { "atMs": 900, "type": "session.input_transcript.delta", "delta": "the API gateway ", "start_ms": 900, "end_ms": 1300 },
+    { "atMs": 1300, "type": "session.input_transcript.delta", "delta": "I just sketched?", "start_ms": 1300, "end_ms": 1800 },
+    { "atMs": 2100, "type": "session.delegation.created", "delegation_id": "item_sim_1", "target": "responses" },
+    {
+      "atMs": 2500,
+      "type": "response.event",
+      "delegation_id": "item_sim_1",
+      "event": {
+        "type": "response.output_item.done",
+        "item": {
+          "type": "function_call",
+          "call_id": "call_owner_1",
+          "name": "lookup_service_owner",
+          "arguments": "{\"service\":\"api-gateway\"}"
+        }
+      }
+    },
+    { "atMs": 2800, "type": "tool.local", "call_id": "call_owner_1" },
+    { "atMs": 3400, "type": "session.output_transcript.delta", "delta": "The platform team ", "start_ms": 3400, "end_ms": 3800 },
+    { "atMs": 3800, "type": "session.output_transcript.delta", "delta": "owns the API gateway.", "start_ms": 3800, "end_ms": 4400 },
+    { "atMs": 5000, "type": "session.usage.updated", "usage": { "seconds": 5 } },
+    { "atMs": 5400, "type": "session.input_transcript.delta", "delta": "What does ", "start_ms": 5400, "end_ms": 5700 },
+    { "atMs": 5600, "type": "session.output_transcript.delta", "delta": "Sure.", "start_ms": 5600, "end_ms": 5900 },
+    { "atMs": 5900, "type": "session.input_transcript.delta", "delta": "billing-api talk to?", "start_ms": 5900, "end_ms": 6500 },
+    {
+      "atMs": 7000,
+      "type": "response.event",
+      "delegation_id": "item_sim_2",
+      "event": {
+        "type": "response.output_item.done",
+        "item": {
+          "type": "function_call",
+          "call_id": "call_comp_1",
+          "name": "lookup_component",
+          "arguments": "{\"id\":\"billing-api\"}"
+        }
+      }
+    },
+    { "atMs": 7300, "type": "tool.local", "call_id": "call_comp_1" },
+    { "atMs": 8000, "type": "session.output_transcript.delta", "delta": "Billing API writes ", "start_ms": 8000, "end_ms": 8500 },
+    { "atMs": 8500, "type": "session.output_transcript.delta", "delta": "to the ledger DB.", "start_ms": 8500, "end_ms": 9100 },
+    { "atMs": 10000, "type": "session.usage.updated", "usage": { "seconds": 10 } },
+    { "atMs": 10400, "type": "share", "source": "canvas", "sharing": false },
+    { "atMs": 11200, "type": "session.input_transcript.delta", "delta": "Is the canvas still visible?", "start_ms": 11200, "end_ms": 12400 },
+    { "atMs": 13000, "type": "session.output_transcript.delta", "delta": "Sharing is off, so I have no live view.", "start_ms": 13000, "end_ms": 14200 },
+    { "atMs": 15000, "type": "session.usage.updated", "usage": { "seconds": 15 } },
+    { "atMs": 15800, "type": "session.closed", "usage": { "seconds": 16 }, "reason": "close_requested" }
+  ]
+}
