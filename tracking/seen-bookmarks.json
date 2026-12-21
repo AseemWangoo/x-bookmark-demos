@@ -249,6 +249,15 @@
       "date": "2026-12-18",
       "approved": "2026-12-18",
       "slug": "raven-trajectory-eval"
+    },
+    {
+      "id": "gpt-live-1-2",
+      "title": "GPT-Live-1.2 (OpenAI full-duplex voice + live video model over WebRTC)",
+      "url": "https://x.com/OpenAIDevs/status/2133961310098583746",
+      "source": "trending",
+      "date": "2026-12-21",
+      "approved": "2026-12-21",
+      "slug": "gpt-live-studio"
     }
   ],
   "skipped": []
