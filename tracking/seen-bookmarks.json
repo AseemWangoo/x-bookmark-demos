@@ -258,6 +258,15 @@
       "date": "2026-12-21",
       "approved": "2026-12-21",
       "slug": "gpt-live-studio"
+    },
+    {
+      "id": "geist-mono-highlight",
+      "title": "Geist Mono Highlight (Shu Ding / Vercel experimental color font: compressed gpu-lexer model built into Geist Mono, syntax highlighting in a native textarea with CSS only, no JS or tokenizer; THME 0-6 themes, DPTH 0-100 depth, light/dark palettes)",
+      "url": "https://x.com/shuding/status/2135014212271550877",
+      "source": "trending",
+      "date": "2026-12-23",
+      "approved": "2026-12-23",
+      "slug": "geist-mono-highlight-lab"
     }
   ],
   "skipped": []
