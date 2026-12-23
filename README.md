@@ -40,3 +40,4 @@ bun install && bun run dev
 | Raw Signal Router | [Gemini Decision 2, @OfficialLoganK](https://x.com/OfficialLoganK/status/2132955991616741488) | https://github.com/AseemWangoo/x-bookmark-demos/pull/26 |
 | Raven Trajectory Eval | [raven-1, @LangChain](https://x.com/LangChain/status/2133256911893983259) | https://github.com/AseemWangoo/x-bookmark-demos/pull/27 |
 | GPT-Live Studio | [GPT-Live-1.2, @OpenAIDevs](https://x.com/OpenAIDevs/status/2133961310098583746) | https://github.com/AseemWangoo/x-bookmark-demos/pull/28 |
+| Geist Mono Highlight Lab | [Geist Mono Highlight, @shuding](https://x.com/shuding/status/2135014212271550877) |  |
