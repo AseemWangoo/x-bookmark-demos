@@ -1,0 +1,277 @@
+{
+  "id": "structured-data-audit",
+  "presetId": "structured-data-audit",
+  "title": "Structured data audit",
+  "source": "replay",
+  "label": "replay fixture (hand-authored)",
+  "license": "Generated for this demo, CC0",
+  "events": [
+    {
+      "type": "banner",
+      "text": "Replay starts. Trace is a hand-authored fixture, not INTELLECT-4 output.",
+      "t": 0,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "model",
+      "agentId": "root",
+      "reasoning": "Load the CSV and schema notes, then check uniqueness, ranges, and missing fields.",
+      "content": null,
+      "finishReason": "tool_calls",
+      "usage": {
+        "prompt_tokens": 390,
+        "completion_tokens": 70,
+        "total_tokens": 460
+      },
+      "usageLabel": "replay fixture (hand-authored)",
+      "t": 200,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "kernel",
+      "agentId": "root",
+      "step": 1,
+      "code": "import csv, json\nrows = list(csv.DictReader(open('sensors.csv')))\nschema = json.load(open('schema-notes.json'))\nprint(len(rows), schema['required'])",
+      "stdout": "6 ['id', 'site', 'celsius', 'humidity', 'recorded_at']\n",
+      "stderr": "",
+      "error": null,
+      "durationMs": 21,
+      "kernelKind": "python",
+      "kernelLabel": "local Python kernel",
+      "t": 700,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "variables",
+      "agentId": "root",
+      "step": 1,
+      "variables": [
+        {
+          "name": "rows",
+          "type": "list",
+          "repr": "[{'id': 'S1', 'site': 'roof', ...}, ...]",
+          "label": "replay fixture (hand-authored)"
+        },
+        {
+          "name": "schema",
+          "type": "dict",
+          "repr": "{'required': ['id', 'site', ...]}",
+          "label": "replay fixture (hand-authored)"
+        }
+      ],
+      "t": 900,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "meter",
+      "used": 700,
+      "budget": 2400,
+      "t": 1000,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "model",
+      "t": 1200,
+      "label": "replay fixture (hand-authored)",
+      "agentId": "root",
+      "reasoning": "Rows and schema are loaded. Range checks and schema checks can run as sub-agents.",
+      "content": null,
+      "finishReason": "tool_calls",
+      "usage": {
+        "prompt_tokens": 480,
+        "completion_tokens": 38,
+        "total_tokens": 518
+      },
+      "usageLabel": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "spawn",
+      "parentId": "root",
+      "childId": "range-check",
+      "name": "range-check",
+      "task": "Find out-of-range celsius and humidity values.",
+      "t": 1400,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "agent_status",
+      "agentId": "range-check",
+      "name": "range-check",
+      "status": "running",
+      "t": 1500,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "spawn",
+      "parentId": "root",
+      "childId": "schema-check",
+      "name": "schema-check",
+      "task": "Find missing fields and duplicate ids.",
+      "t": 1700,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "agent_status",
+      "agentId": "schema-check",
+      "name": "schema-check",
+      "status": "running",
+      "t": 1800,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "kernel",
+      "agentId": "range-check",
+      "step": 1,
+      "code": "hot = [r for r in rows if r['celsius'] and float(r['celsius']) > 45]\nprint(hot)",
+      "stdout": "[{'id': 'S3', 'site': 'roof', 'celsius': '88.0', ...}]\n",
+      "stderr": "",
+      "error": null,
+      "durationMs": 12,
+      "kernelKind": "python",
+      "kernelLabel": "local Python kernel",
+      "t": 2200,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "kernel",
+      "agentId": "schema-check",
+      "step": 1,
+      "code": "ids = [r['id'] for r in rows]\nprint(sorted({i for i in ids if ids.count(i) > 1}))\nprint([r for r in rows if not r.get('celsius') or not r.get('recorded_at')])",
+      "stdout": "['S2']\n[{'id': 'S4', 'celsius': ''}, {'id': 'S5', 'recorded_at': None}]\n",
+      "stderr": "",
+      "error": null,
+      "durationMs": 14,
+      "kernelKind": "python",
+      "kernelLabel": "local Python kernel",
+      "t": 2500,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "meter",
+      "used": 1680,
+      "budget": 2400,
+      "t": 2700,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "merge",
+      "childId": "range-check",
+      "parentId": "root",
+      "result": "S3 celsius 88.0 is above the 45 max.",
+      "t": 3100,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "agent_status",
+      "agentId": "range-check",
+      "name": "range-check",
+      "status": "merged",
+      "t": 3200,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "merge",
+      "childId": "schema-check",
+      "parentId": "root",
+      "result": "Duplicate id S2. S4 missing celsius. S5 missing recorded_at.",
+      "t": 3500,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "agent_status",
+      "agentId": "schema-check",
+      "name": "schema-check",
+      "status": "merged",
+      "t": 3600,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "kernel",
+      "agentId": "root",
+      "step": 2,
+      "code": "findings = ['S3 out of range', 'S2 duplicate', 'S4 missing celsius', 'S5 missing recorded_at']\nprint(findings)",
+      "stdout": "['S3 out of range', 'S2 duplicate', 'S4 missing celsius', 'S5 missing recorded_at']\n",
+      "stderr": "",
+      "error": null,
+      "durationMs": 7,
+      "kernelKind": "python",
+      "kernelLabel": "local Python kernel",
+      "t": 4000,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "variables",
+      "agentId": "root",
+      "step": 2,
+      "variables": [
+        {
+          "name": "rows",
+          "type": "list",
+          "repr": "6 readings",
+          "label": "replay fixture (hand-authored)"
+        },
+        {
+          "name": "findings",
+          "type": "list",
+          "repr": "['S3 out of range', 'S2 duplicate', 'S4 missing celsius', 'S5 missing recorded_at']",
+          "label": "replay fixture (hand-authored)"
+        }
+      ],
+      "t": 4200,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "meter",
+      "used": 1980,
+      "budget": 2400,
+      "t": 4400,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "model",
+      "t": 4600,
+      "label": "replay fixture (hand-authored)",
+      "agentId": "root",
+      "reasoning": "Findings are merged. Compact, then write the verdict.",
+      "content": null,
+      "finishReason": "tool_calls",
+      "usage": {
+        "prompt_tokens": 190,
+        "completion_tokens": 28,
+        "total_tokens": 218
+      },
+      "usageLabel": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "compaction",
+      "agentId": "root",
+      "before": 1980,
+      "after": 480,
+      "budget": 2400,
+      "summary": "Audit found S3 at 88C, duplicate S2, S4 missing celsius, S5 missing recorded_at. Verdict: fail.",
+      "t": 4800,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "meter",
+      "used": 480,
+      "budget": 2400,
+      "t": 5000,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "agent_status",
+      "t": 5590,
+      "label": "replay fixture (hand-authored)",
+      "agentId": "root",
+      "name": "root",
+      "status": "done"
+    },
+    {
+      "type": "final",
+      "answer": "Fail. S3 roof reading 88.0 C is outside -10..45. Id S2 appears twice. S4 is missing celsius. S5 is missing recorded_at. Humidity values are in range.",
+      "t": 5630,
+      "label": "replay fixture (hand-authored)"
+    }
+  ]
+}

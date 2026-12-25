@@ -1,0 +1,348 @@
+{
+  "id": "cross-document-synthesis",
+  "presetId": "cross-document-synthesis",
+  "title": "Cross-document synthesis",
+  "source": "replay",
+  "label": "replay fixture (hand-authored)",
+  "license": "Generated for this demo, CC0",
+  "events": [
+    {
+      "type": "banner",
+      "text": "Replay starts. Trace is a hand-authored fixture, not INTELLECT-4 output.",
+      "t": 0,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "model",
+      "agentId": "root",
+      "reasoning": "I will load the three memos into kernel variables, then compare scan counts.",
+      "content": null,
+      "finishReason": "tool_calls",
+      "usage": {
+        "prompt_tokens": 420,
+        "completion_tokens": 80,
+        "total_tokens": 500
+      },
+      "usageLabel": "replay fixture (hand-authored)",
+      "t": 200,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "kernel",
+      "agentId": "root",
+      "step": 1,
+      "code": "east = open('memo-east.txt').read()\nwest = open('memo-west.txt').read()\nfinance = open('memo-finance.txt').read()\nprint(len(east), len(west), len(finance))",
+      "stdout": "268 312 274\n",
+      "stderr": "",
+      "error": null,
+      "durationMs": 18,
+      "kernelKind": "python",
+      "kernelLabel": "local Python kernel",
+      "t": 700,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "variables",
+      "agentId": "root",
+      "step": 1,
+      "variables": [
+        {
+          "name": "east",
+          "type": "str",
+          "repr": "'East Branch digitization memo \u2014 12 Mar...'",
+          "label": "replay fixture (hand-authored)"
+        },
+        {
+          "name": "west",
+          "type": "str",
+          "repr": "'West Branch digitization memo \u2014 12 Mar...'",
+          "label": "replay fixture (hand-authored)"
+        },
+        {
+          "name": "finance",
+          "type": "str",
+          "repr": "'Finance note for digitization week \u2014 13 Mar...'",
+          "label": "replay fixture (hand-authored)"
+        }
+      ],
+      "t": 900,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "meter",
+      "used": 620,
+      "budget": 2400,
+      "t": 1000,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "kernel",
+      "agentId": "root",
+      "step": 2,
+      "code": "east_pages = 1840\nwest_pages = 960\ninvoice_pages = 1790\ngap = east_pages - invoice_pages\nprint(gap)",
+      "stdout": "50\n",
+      "stderr": "",
+      "error": null,
+      "durationMs": 9,
+      "kernelKind": "python",
+      "kernelLabel": "local Python kernel",
+      "t": 1500,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "variables",
+      "agentId": "root",
+      "step": 2,
+      "variables": [
+        {
+          "name": "east",
+          "type": "str",
+          "repr": "'East Branch digitization memo \u2014 12 Mar...'",
+          "label": "replay fixture (hand-authored)"
+        },
+        {
+          "name": "west",
+          "type": "str",
+          "repr": "'West Branch digitization memo \u2014 12 Mar...'",
+          "label": "replay fixture (hand-authored)"
+        },
+        {
+          "name": "finance",
+          "type": "str",
+          "repr": "'Finance note for digitization week \u2014 13 Mar...'",
+          "label": "replay fixture (hand-authored)"
+        },
+        {
+          "name": "east_pages",
+          "type": "int",
+          "repr": "1840",
+          "label": "replay fixture (hand-authored)"
+        },
+        {
+          "name": "west_pages",
+          "type": "int",
+          "repr": "960",
+          "label": "replay fixture (hand-authored)"
+        },
+        {
+          "name": "invoice_pages",
+          "type": "int",
+          "repr": "1790",
+          "label": "replay fixture (hand-authored)"
+        },
+        {
+          "name": "gap",
+          "type": "int",
+          "repr": "50",
+          "label": "replay fixture (hand-authored)"
+        }
+      ],
+      "t": 1700,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "meter",
+      "used": 1180,
+      "budget": 2400,
+      "t": 1800,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "model",
+      "t": 1900,
+      "label": "replay fixture (hand-authored)",
+      "agentId": "root",
+      "reasoning": "Counts are in variables. I will spawn readers for east and west, then reconcile finance.",
+      "content": null,
+      "finishReason": "tool_calls",
+      "usage": {
+        "prompt_tokens": 510,
+        "completion_tokens": 40,
+        "total_tokens": 550
+      },
+      "usageLabel": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "spawn",
+      "parentId": "root",
+      "childId": "east-reader",
+      "name": "east-reader",
+      "task": "Extract east scan count, blocker, and next step.",
+      "t": 2200,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "agent_status",
+      "agentId": "east-reader",
+      "name": "east-reader",
+      "status": "running",
+      "t": 2300,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "spawn",
+      "parentId": "root",
+      "childId": "west-reader",
+      "name": "west-reader",
+      "task": "Extract west scan count, blocker, and cart note.",
+      "t": 2500,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "agent_status",
+      "agentId": "west-reader",
+      "name": "west-reader",
+      "status": "running",
+      "t": 2600,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "kernel",
+      "agentId": "east-reader",
+      "step": 1,
+      "code": "claim = {'pages': 1840, 'blocker': 'lift down', 'next': 'borrow west cart Thursday'}\nprint(claim)",
+      "stdout": "{'pages': 1840, 'blocker': 'lift down', 'next': 'borrow west cart Thursday'}\n",
+      "stderr": "",
+      "error": null,
+      "durationMs": 11,
+      "kernelKind": "python",
+      "kernelLabel": "local Python kernel",
+      "t": 3000,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "kernel",
+      "agentId": "west-reader",
+      "step": 1,
+      "code": "claim = {'pages': 960, 'blocker': 'skylight glare', 'cart': 'Thursday morning only'}\nprint(claim)",
+      "stdout": "{'pages': 960, 'blocker': 'skylight glare', 'cart': 'Thursday morning only'}\n",
+      "stderr": "",
+      "error": null,
+      "durationMs": 10,
+      "kernelKind": "python",
+      "kernelLabel": "local Python kernel",
+      "t": 3300,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "meter",
+      "used": 1760,
+      "budget": 2400,
+      "t": 3500,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "merge",
+      "childId": "east-reader",
+      "parentId": "root",
+      "result": "East: 1840 pages, lift down, wants the cart Thursday.",
+      "t": 3900,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "agent_status",
+      "agentId": "east-reader",
+      "name": "east-reader",
+      "status": "merged",
+      "t": 4000,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "merge",
+      "childId": "west-reader",
+      "parentId": "root",
+      "result": "West: 960 pages, glare drops, cart free Thursday morning only.",
+      "t": 4300,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "agent_status",
+      "agentId": "west-reader",
+      "name": "west-reader",
+      "status": "merged",
+      "t": 4400,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "compaction",
+      "agentId": "root",
+      "before": 1760,
+      "after": 540,
+      "budget": 2400,
+      "summary": "East 1840 vs invoice 1790 (gap 50). West 960 confirmed. Cart only Thursday morning. Finance blocks a second loaner until the gap is explained.",
+      "t": 4800,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "meter",
+      "used": 540,
+      "budget": 2400,
+      "t": 5000,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "model",
+      "t": 5200,
+      "label": "replay fixture (hand-authored)",
+      "agentId": "root",
+      "reasoning": "The handoff is enough. I can write the coordinator note.",
+      "content": null,
+      "finishReason": "tool_calls",
+      "usage": {
+        "prompt_tokens": 180,
+        "completion_tokens": 36,
+        "total_tokens": 216
+      },
+      "usageLabel": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "kernel",
+      "agentId": "root",
+      "step": 3,
+      "code": "synthesis = 'Hold the loaner. Reconcile east 1840 vs invoice 1790. Share the cart Thursday morning.'\nprint(synthesis)",
+      "stdout": "Hold the loaner. Reconcile east 1840 vs invoice 1790. Share the cart Thursday morning.\n",
+      "stderr": "",
+      "error": null,
+      "durationMs": 8,
+      "kernelKind": "python",
+      "kernelLabel": "local Python kernel",
+      "t": 5400,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "variables",
+      "agentId": "root",
+      "step": 3,
+      "variables": [
+        {
+          "name": "gap",
+          "type": "int",
+          "repr": "50",
+          "label": "replay fixture (hand-authored)"
+        },
+        {
+          "name": "synthesis",
+          "type": "str",
+          "repr": "'Hold the loaner. Reconcile east 1840 vs invoice 1790. Share the cart Thursday morning.'",
+          "label": "replay fixture (hand-authored)"
+        }
+      ],
+      "t": 5600,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "agent_status",
+      "t": 6190,
+      "label": "replay fixture (hand-authored)",
+      "agentId": "root",
+      "name": "root",
+      "status": "done"
+    },
+    {
+      "type": "final",
+      "answer": "East scanned 1840 pages but finance has an invoice for 1790, a 50-page gap that blocks a second loaner. West scanned 960 pages, matching the camera log, and can lend the cart Thursday morning only. Next step: explain the gap, hang the west shade, and share the cart Thursday morning.",
+      "t": 6230,
+      "label": "replay fixture (hand-authored)"
+    }
+  ]
+}

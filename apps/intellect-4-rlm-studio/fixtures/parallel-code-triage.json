@@ -1,0 +1,317 @@
+{
+  "id": "parallel-code-triage",
+  "presetId": "parallel-code-triage",
+  "title": "Parallel code triage",
+  "source": "replay",
+  "label": "replay fixture (hand-authored)",
+  "license": "Generated for this demo, CC0",
+  "events": [
+    {
+      "type": "banner",
+      "text": "Replay starts. Trace is a hand-authored fixture, not INTELLECT-4 output.",
+      "t": 0,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "model",
+      "agentId": "root",
+      "reasoning": "Three independent snippets. I will spawn one sub-agent per file, then merge.",
+      "content": null,
+      "finishReason": "tool_calls",
+      "usage": {
+        "prompt_tokens": 410,
+        "completion_tokens": 64,
+        "total_tokens": 474
+      },
+      "usageLabel": "replay fixture (hand-authored)",
+      "t": 200,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "kernel",
+      "agentId": "root",
+      "step": 1,
+      "code": "files = ['triage-a.py', 'triage-b.py', 'triage-c.py']\nsources = {name: open(name).read() for name in files}\nprint(list(sources))",
+      "stdout": "['triage-a.py', 'triage-b.py', 'triage-c.py']\n",
+      "stderr": "",
+      "error": null,
+      "durationMs": 16,
+      "kernelKind": "python",
+      "kernelLabel": "local Python kernel",
+      "t": 600,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "variables",
+      "agentId": "root",
+      "step": 1,
+      "variables": [
+        {
+          "name": "files",
+          "type": "list",
+          "repr": "['triage-a.py', 'triage-b.py', 'triage-c.py']",
+          "label": "replay fixture (hand-authored)"
+        },
+        {
+          "name": "sources",
+          "type": "dict",
+          "repr": "{'triage-a.py': 'def median...', ...}",
+          "label": "replay fixture (hand-authored)"
+        }
+      ],
+      "t": 800,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "meter",
+      "used": 640,
+      "budget": 2400,
+      "t": 900,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "model",
+      "t": 1000,
+      "label": "replay fixture (hand-authored)",
+      "agentId": "root",
+      "reasoning": "Sources are in the kernel. Spawn one sub-agent per snippet.",
+      "content": null,
+      "finishReason": "tool_calls",
+      "usage": {
+        "prompt_tokens": 500,
+        "completion_tokens": 32,
+        "total_tokens": 532
+      },
+      "usageLabel": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "spawn",
+      "parentId": "root",
+      "childId": "triage-a",
+      "name": "triage-a",
+      "task": "Find the bug in triage-a.py.",
+      "t": 1200,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "agent_status",
+      "agentId": "triage-a",
+      "name": "triage-a",
+      "status": "running",
+      "t": 1250,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "spawn",
+      "parentId": "root",
+      "childId": "triage-b",
+      "name": "triage-b",
+      "task": "Find the bug in triage-b.py.",
+      "t": 1400,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "agent_status",
+      "agentId": "triage-b",
+      "name": "triage-b",
+      "status": "running",
+      "t": 1450,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "spawn",
+      "parentId": "root",
+      "childId": "triage-c",
+      "name": "triage-c",
+      "task": "Find the bug in triage-c.py.",
+      "t": 1600,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "agent_status",
+      "agentId": "triage-c",
+      "name": "triage-c",
+      "status": "running",
+      "t": 1650,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "kernel",
+      "agentId": "triage-a",
+      "step": 1,
+      "code": "src = open('triage-a.py').read()\nprint('mid uses float division')",
+      "stdout": "mid uses float division\n",
+      "stderr": "",
+      "error": null,
+      "durationMs": 9,
+      "kernelKind": "python",
+      "kernelLabel": "local Python kernel",
+      "t": 2000,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "kernel",
+      "agentId": "triage-b",
+      "step": 1,
+      "code": "print('blank line makes split fail')",
+      "stdout": "blank line makes split fail\n",
+      "stderr": "",
+      "error": null,
+      "durationMs": 8,
+      "kernelKind": "python",
+      "kernelLabel": "local Python kernel",
+      "t": 2200,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "kernel",
+      "agentId": "triage-c",
+      "step": 1,
+      "code": "print('range stops one window early')",
+      "stdout": "range stops one window early\n",
+      "stderr": "",
+      "error": null,
+      "durationMs": 8,
+      "kernelKind": "python",
+      "kernelLabel": "local Python kernel",
+      "t": 2400,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "meter",
+      "used": 1540,
+      "budget": 2400,
+      "t": 2600,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "merge",
+      "childId": "triage-a",
+      "parentId": "root",
+      "result": "triage-a: len/2 is a float; use //. Failing input [3,1,2].",
+      "t": 3000,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "agent_status",
+      "agentId": "triage-a",
+      "name": "triage-a",
+      "status": "merged",
+      "t": 3100,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "merge",
+      "childId": "triage-b",
+      "parentId": "root",
+      "result": "triage-b: trailing newline yields one field; skip blank lines.",
+      "t": 3400,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "agent_status",
+      "agentId": "triage-b",
+      "name": "triage-b",
+      "status": "merged",
+      "t": 3500,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "merge",
+      "childId": "triage-c",
+      "parentId": "root",
+      "result": "triage-c: range should be len-width+1 so the last window is kept.",
+      "t": 3800,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "agent_status",
+      "agentId": "triage-c",
+      "name": "triage-c",
+      "status": "merged",
+      "t": 3900,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "compaction",
+      "agentId": "root",
+      "before": 1540,
+      "after": 510,
+      "budget": 2400,
+      "summary": "A: float index in median. B: blank CSV line. C: off-by-one window. All three need one-line fixes.",
+      "t": 4300,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "meter",
+      "used": 510,
+      "budget": 2400,
+      "t": 4500,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "model",
+      "t": 4700,
+      "label": "replay fixture (hand-authored)",
+      "agentId": "root",
+      "reasoning": "All three reports merged. Compact, then write the combined triage.",
+      "content": null,
+      "finishReason": "tool_calls",
+      "usage": {
+        "prompt_tokens": 170,
+        "completion_tokens": 30,
+        "total_tokens": 200
+      },
+      "usageLabel": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "kernel",
+      "agentId": "root",
+      "step": 2,
+      "code": "report = ['A float mid', 'B blank line', 'C off-by-one window']\nprint(report)",
+      "stdout": "['A float mid', 'B blank line', 'C off-by-one window']\n",
+      "stderr": "",
+      "error": null,
+      "durationMs": 6,
+      "kernelKind": "python",
+      "kernelLabel": "local Python kernel",
+      "t": 4900,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "variables",
+      "agentId": "root",
+      "step": 2,
+      "variables": [
+        {
+          "name": "sources",
+          "type": "dict",
+          "repr": "3 snippets",
+          "label": "replay fixture (hand-authored)"
+        },
+        {
+          "name": "report",
+          "type": "list",
+          "repr": "['A float mid', 'B blank line', 'C off-by-one window']",
+          "label": "replay fixture (hand-authored)"
+        }
+      ],
+      "t": 5100,
+      "label": "replay fixture (hand-authored)"
+    },
+    {
+      "type": "agent_status",
+      "t": 5690,
+      "label": "replay fixture (hand-authored)",
+      "agentId": "root",
+      "name": "root",
+      "status": "done"
+    },
+    {
+      "type": "final",
+      "answer": "triage-a.py uses `/` so the median index is a float; switch to `//`. triage-b.py crashes on a trailing newline; skip blank lines. triage-c.py drops the last window; use `range(len(values) - width + 1)`.",
+      "t": 5730,
+      "label": "replay fixture (hand-authored)"
+    }
+  ]
+}

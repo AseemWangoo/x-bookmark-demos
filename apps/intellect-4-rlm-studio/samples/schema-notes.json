@@ -1,0 +1,9 @@
+{
+  "required": ["id", "site", "celsius", "humidity", "recorded_at"],
+  "unique": ["id"],
+  "ranges": {
+    "celsius": { "min": -10, "max": 45 },
+    "humidity": { "min": 0, "max": 100 }
+  },
+  "notes": "Each row is one reading. Duplicate ids are errors even if timestamps differ."
+}
