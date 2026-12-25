@@ -267,6 +267,15 @@
       "date": "2026-12-23",
       "approved": "2026-12-23",
       "slug": "geist-mono-highlight-lab"
+    },
+    {
+      "id": "prime-intellect-intellect-4",
+      "title": "INTELLECT-4 (Prime Intellect 284B MoE / 13B active, post-trained from DeepSeek-V4-Flash-Base, natively trained as a recursive language model: persistent Python kernel, context compaction, sub-agents in Prime Agent; MIT weights; on OpenRouter as prime-intellect/intellect-4). Also: https://x.com/askalphaxiv/status/2135816366469116233",
+      "url": "https://x.com/PrimeIntellect/status/2135767386313920833",
+      "source": "trending",
+      "date": "2026-12-25",
+      "approved": "2026-12-25",
+      "slug": "intellect-4-rlm-studio"
     }
   ],
   "skipped": []
