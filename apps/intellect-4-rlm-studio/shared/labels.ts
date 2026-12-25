@@ -3,6 +3,7 @@ export const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
 
 export const REPLAY_LABEL = "replay fixture (hand-authored)";
 export const LIVE_LABEL = "live INTELLECT-4 via OpenRouter";
+export const LIVE_PENDING_LABEL = "Live mode (no output yet)";
 export const HARNESS_LABEL = "demo harness (not Prime Agent)";
 export const KERNEL_LABEL = "local Python kernel";
 export const SIMULATED_KERNEL_LABEL = "simulated kernel (JavaScript)";

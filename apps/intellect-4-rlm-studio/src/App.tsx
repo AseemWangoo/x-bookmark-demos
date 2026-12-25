@@ -18,6 +18,7 @@ import {
   HF_CARD_URL,
   KERNEL_LABEL,
   LIVE_LABEL,
+  LIVE_PENDING_LABEL,
   REPLAY_LABEL,
   SIMULATED_KERNEL_LABEL,
   UNOFFICIAL_LINE,
@@ -57,7 +58,8 @@ export default function App() {
   const pauseRef = useRef(false);
 
   const preset = presetById(presetId);
-  const sourceLabel = mode === "replay" ? REPLAY_LABEL : LIVE_LABEL;
+  const hasLiveOutput = mode === "live" && (view.modelTurns.length > 0 || view.finalAnswer !== null);
+  const sourceLabel = mode === "replay" ? REPLAY_LABEL : hasLiveOutput ? LIVE_LABEL : LIVE_PENDING_LABEL;
 
   useEffect(() => {
     void fetchHealth()
@@ -178,7 +180,7 @@ export default function App() {
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
-              <Badge>{mode === "replay" ? REPLAY_LABEL : LIVE_LABEL}</Badge>
+              <Badge>{sourceLabel}</Badge>
               <Badge variant="outline">{HARNESS_LABEL}</Badge>
               <Badge variant="secondary">{kernelLabel}</Badge>
             </div>
