@@ -58,7 +58,7 @@ async function captureScreenshot(): Promise<void> {
   try {
     await runReplayFlow(page);
     const shot = join(mediaDir, "studio.png");
-    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.evaluate("window.scrollTo(0, 0)");
     await page.screenshot({ path: shot, fullPage: true });
     await assertNotBlank(shot);
   } finally {
