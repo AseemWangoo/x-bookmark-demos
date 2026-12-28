@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Checkout · Corner shop</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header>
+      <h1>Checkout</h1>
+      <nav>
+        <a href="index.html">Shop</a>
+        <a href="cart.html">Cart</a>
+      </nav>
+    </header>
+    <main>
+      <form id="checkout-form">
+        <label for="customer-name">Name</label>
+        <input id="customer-name" name="name" type="text" autocomplete="name" required />
+        <label for="delivery">Delivery</label>
+        <select id="delivery" name="delivery">
+          <option value="standard">Standard</option>
+          <option value="express">Express</option>
+        </select>
+        <p>
+          <button type="submit">Place order</button>
+        </p>
+      </form>
+    </main>
+    <script src="shop.js"></script>
+  </body>
+</html>
