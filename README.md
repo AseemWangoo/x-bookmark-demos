@@ -42,3 +42,4 @@ bun install && bun run dev
 | GPT-Live Studio | [GPT-Live-1.2, @OpenAIDevs](https://x.com/OpenAIDevs/status/2133961310098583746) | https://github.com/AseemWangoo/x-bookmark-demos/pull/28 |
 | Geist Mono Highlight Lab | [Geist Mono Highlight, @shuding](https://x.com/shuding/status/2135014212271550877) | https://github.com/AseemWangoo/x-bookmark-demos/pull/29 |
 | INTELLECT-4 RLM Studio | [INTELLECT-4, @PrimeIntellect](https://x.com/PrimeIntellect/status/2135767386313920833) | https://github.com/AseemWangoo/x-bookmark-demos/pull/30 |
+| Bloodwright Agent Diff | [Bloodwright, @raihankhan_rk](https://x.com/raihankhan_rk/status/2137284999456116914) | https://github.com/AseemWangoo/x-bookmark-demos/pull/31 |
