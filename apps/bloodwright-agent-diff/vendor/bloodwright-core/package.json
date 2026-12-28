@@ -1,0 +1,108 @@
+{
+  "name": "bloodwright-core",
+  "version": "0.1.0-alpha.1",
+  "description": "Browser-agnostic, low-resource Playwright drop-in for Chrome, Chromium, Blood Browser, and any CDP browser",
+  "keywords": [
+    "playwright",
+    "cdp",
+    "chrome-devtools-protocol",
+    "chromium",
+    "browser-automation",
+    "blood-browser",
+    "headless"
+  ],
+  "homepage": "https://github.com/raihankhan-rk/bloodwright#readme",
+  "bugs": {
+    "url": "https://github.com/raihankhan-rk/bloodwright/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/raihankhan-rk/bloodwright.git",
+    "directory": "packages/bloodwright"
+  },
+  "license": "Apache-2.0",
+  "author": "Raihan Khan",
+  "type": "module",
+  "engines": {
+    "node": ">=22.4"
+  },
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "bin": {
+    "bloodwright": "./cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./test": {
+      "types": "./test.d.ts",
+      "default": "./test.js"
+    },
+    "./direct": {
+      "types": "./direct.d.ts",
+      "default": "./direct.js"
+    },
+    "./snapshot": {
+      "types": "./snapshot.d.ts",
+      "default": "./snapshot.js"
+    },
+    "./session": {
+      "types": "./session.d.ts",
+      "default": "./session.js"
+    },
+    "./daemon": {
+      "types": "./daemon.d.ts",
+      "default": "./daemon.js"
+    },
+    "./mcp": {
+      "types": "./mcp.d.ts",
+      "default": "./mcp.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "direct.js",
+    "direct.d.ts",
+    "test.js",
+    "test.d.ts",
+    "launch.js",
+    "launcher.js",
+    "snapshot.js",
+    "snapshot.d.ts",
+    "session.js",
+    "session.d.ts",
+    "daemon.js",
+    "daemon.d.ts",
+    "mcp.js",
+    "mcp.d.ts",
+    "cli.js"
+  ],
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "test": "node --test --test-concurrency=1 test/*.test.js",
+    "typecheck": "tsc --strict --noEmit --module nodenext typecheck.mts"
+  },
+  "dependencies": {
+    "playwright": "^1.66.1"
+  },
+  "peerDependencies": {
+    "@playwright/test": "^1.66.1"
+  },
+  "peerDependenciesMeta": {
+    "@playwright/test": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^22.0.0",
+    "typescript": "~5.9.3"
+  }
+}

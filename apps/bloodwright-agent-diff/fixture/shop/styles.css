@@ -1,0 +1,47 @@
+:root {
+  color: #1c1917;
+  background: #f6f1e8;
+  font-family: "Segoe UI", sans-serif;
+}
+body {
+  margin: 0 auto;
+  max-width: 720px;
+  padding: 24px;
+}
+header, main, footer {
+  display: block;
+}
+h1 {
+  margin: 0 0 8px;
+  font-size: 1.8rem;
+}
+nav a {
+  margin-right: 12px;
+}
+label {
+  display: block;
+  margin: 12px 0 4px;
+}
+input, select, button {
+  font: inherit;
+  padding: 6px 8px;
+}
+ul {
+  list-style: none;
+  padding: 0;
+}
+li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid #d6d3d1;
+}
+.muted {
+  color: #57534e;
+}
+.confirm {
+  padding: 16px;
+  background: #ecfccb;
+  border: 1px solid #84cc16;
+}
