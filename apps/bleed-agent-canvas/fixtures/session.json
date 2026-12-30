@@ -1,0 +1,329 @@
+{
+  "kind": "scripted",
+  "brief": "pricing page for a coffee subscription",
+  "recordedAt": "2026-12-30T05:09:52.042Z",
+  "recordedAtIst": "30 Dec 2026, 10:39 am IST",
+  "bleedVersion": "v0.1.0-alpha.6",
+  "renderer": "webgl2",
+  "model": null,
+  "calls": [
+    {
+      "name": "project_create",
+      "args": {
+        "name": "Coffee subscription pricing",
+        "path": "coffee-pricing.bleed"
+      },
+      "durationMs": 2,
+      "summary": "created coffee-pricing.bleed · local_file",
+      "source": "script"
+    },
+    {
+      "name": "doc_info",
+      "args": {},
+      "durationMs": 0,
+      "summary": "{\"id\":\"doc_8fbadc93d640\",\"name\":\"Coffee subscription pricing\",\"folder_name\":\"Drafts\",\"format_version\":1,\"color_space\":\"srgb\",\"rev\":2,\"layout_rev\":2,\"digest\":\"38cc4ffb0de0092b340…",
+      "source": "script"
+    },
+    {
+      "name": "node_create_tree",
+      "args": {
+        "kind": "frame",
+        "as": "page",
+        "name": "Landing — coffee pricing",
+        "x": 0,
+        "y": 0,
+        "w": 1200,
+        "h": 800,
+        "fill": "#1c1410",
+        "layout": {
+          "mode": "vertical",
+          "gap": 28,
+          "pad": 48,
+          "align_main": "start",
+          "align_cross": "stretch"
+        },
+        "clip": true,
+        "children": [
+          {
+            "kind": "text",
+            "as": "kicker",
+            "name": "Kicker",
+            "text": "ROAST CLUB",
+            "font": "Inter",
+            "size": 14,
+            "weight": 600,
+            "color": "#d6b48a"
+          },
+          {
+            "kind": "text",
+            "as": "title",
+            "name": "Title",
+            "text": "Coffee, on a schedule.",
+            "font": "Inter",
+            "size": 48,
+            "weight": 700,
+            "color": "#f6efe6"
+          },
+          {
+            "kind": "text",
+            "as": "sub",
+            "name": "Subtitle",
+            "text": "Three plans. Fresh bags every two weeks. Cancel whenever.",
+            "font": "Inter",
+            "size": 18,
+            "weight": 400,
+            "color": "#cbbba8"
+          },
+          {
+            "kind": "frame",
+            "as": "plans",
+            "name": "Plans",
+            "fill": "#1c1410",
+            "layout": {
+              "mode": "horizontal",
+              "gap": 20,
+              "pad": 0,
+              "align_main": "start",
+              "align_cross": "stretch"
+            },
+            "sizing_w": "fill",
+            "sizing_h": "hug",
+            "children": [
+              {
+                "kind": "frame",
+                "as": "starter",
+                "name": "Starter",
+                "fill": "#2a211b",
+                "radius": 16,
+                "layout": {
+                  "mode": "vertical",
+                  "gap": 12,
+                  "pad": 24,
+                  "align_main": "start",
+                  "align_cross": "start"
+                },
+                "sizing_w": "fill",
+                "sizing_h": "hug",
+                "children": [
+                  {
+                    "kind": "text",
+                    "name": "Starter label",
+                    "text": "PLAN",
+                    "font": "Inter",
+                    "size": 12,
+                    "weight": 600,
+                    "color": "#d6b48a"
+                  },
+                  {
+                    "kind": "text",
+                    "name": "Starter name",
+                    "text": "Starter",
+                    "font": "Inter",
+                    "size": 28,
+                    "weight": 700,
+                    "color": "#f6efe6"
+                  },
+                  {
+                    "kind": "text",
+                    "name": "Starter price",
+                    "text": "$14",
+                    "font": "Inter",
+                    "size": 36,
+                    "weight": 700,
+                    "color": "#f6efe6"
+                  },
+                  {
+                    "kind": "text",
+                    "name": "Starter detail",
+                    "text": "One 12 oz bag",
+                    "font": "Inter",
+                    "size": 16,
+                    "weight": 400,
+                    "color": "#cbbba8"
+                  }
+                ]
+              },
+              {
+                "kind": "frame",
+                "as": "house",
+                "name": "House",
+                "fill": "#f6efe6",
+                "radius": 16,
+                "layout": {
+                  "mode": "vertical",
+                  "gap": 12,
+                  "pad": 24,
+                  "align_main": "start",
+                  "align_cross": "start"
+                },
+                "sizing_w": "fill",
+                "sizing_h": "hug",
+                "children": [
+                  {
+                    "kind": "text",
+                    "name": "House label",
+                    "text": "MOST POPULAR",
+                    "font": "Inter",
+                    "size": 12,
+                    "weight": 600,
+                    "color": "#8a5a32"
+                  },
+                  {
+                    "kind": "text",
+                    "name": "House name",
+                    "text": "House",
+                    "font": "Inter",
+                    "size": 28,
+                    "weight": 700,
+                    "color": "#1c1410"
+                  },
+                  {
+                    "kind": "text",
+                    "name": "House price",
+                    "text": "$24",
+                    "font": "Inter",
+                    "size": 36,
+                    "weight": 700,
+                    "color": "#1c1410"
+                  },
+                  {
+                    "kind": "text",
+                    "name": "House detail",
+                    "text": "Two 12 oz bags",
+                    "font": "Inter",
+                    "size": 16,
+                    "weight": 400,
+                    "color": "#5c4636"
+                  }
+                ]
+              },
+              {
+                "kind": "frame",
+                "as": "studio",
+                "name": "Studio",
+                "fill": "#2a211b",
+                "radius": 16,
+                "layout": {
+                  "mode": "vertical",
+                  "gap": 12,
+                  "pad": 24,
+                  "align_main": "start",
+                  "align_cross": "start"
+                },
+                "sizing_w": "fill",
+                "sizing_h": "hug",
+                "children": [
+                  {
+                    "kind": "text",
+                    "name": "Studio label",
+                    "text": "PLAN",
+                    "font": "Inter",
+                    "size": 12,
+                    "weight": 600,
+                    "color": "#d6b48a"
+                  },
+                  {
+                    "kind": "text",
+                    "name": "Studio name",
+                    "text": "Studio",
+                    "font": "Inter",
+                    "size": 28,
+                    "weight": 700,
+                    "color": "#f6efe6"
+                  },
+                  {
+                    "kind": "text",
+                    "name": "Studio price",
+                    "text": "$38",
+                    "font": "Inter",
+                    "size": 36,
+                    "weight": 700,
+                    "color": "#f6efe6"
+                  },
+                  {
+                    "kind": "text",
+                    "name": "Studio detail",
+                    "text": "Four 12 oz bags",
+                    "font": "Inter",
+                    "size": 16,
+                    "weight": 400,
+                    "color": "#cbbba8"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "durationMs": 4,
+      "summary": "created 20 nodes · root n_1:2",
+      "source": "script"
+    },
+    {
+      "name": "render_png",
+      "args": {
+        "id": "n_1:2"
+      },
+      "durationMs": 6475,
+      "summary": "PNG 1200×800 · renderer webgl2 · 79791 bytes",
+      "source": "script",
+      "renderer": "webgl2",
+      "imageFile": "render-call-4.png"
+    },
+    {
+      "name": "lint_check",
+      "args": {},
+      "durationMs": 3,
+      "summary": "lint errors 0 · warnings 0 · nodes 20",
+      "source": "script"
+    },
+    {
+      "name": "export_code",
+      "args": {
+        "lang": "html",
+        "id": "n_1:2"
+      },
+      "durationMs": 1,
+      "summary": "html export · 3970 chars",
+      "source": "script"
+    },
+    {
+      "name": "export_code",
+      "args": {
+        "lang": "react",
+        "id": "n_1:2"
+      },
+      "durationMs": 0,
+      "summary": "react export · 1744 chars",
+      "source": "script"
+    },
+    {
+      "name": "exec",
+      "args": {
+        "cmd": "export.html",
+        "params": {
+          "standalone": true
+        }
+      },
+      "durationMs": 0,
+      "summary": "standalone HTML · 4329 chars",
+      "source": "script"
+    },
+    {
+      "name": "export_bleed",
+      "args": {},
+      "durationMs": 1,
+      "summary": "coffee-subscription-pricing.bleed · 3414 bytes",
+      "source": "script"
+    }
+  ],
+  "outputs": {
+    "renderFile": "render.png",
+    "htmlCodeFile": "export-html.txt",
+    "reactCodeFile": "export-react.txt",
+    "standaloneHtmlFile": "standalone.html",
+    "bleedFile": "design.bleed",
+    "width": 1200,
+    "height": 800
+  }
+}

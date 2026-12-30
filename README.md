@@ -43,3 +43,4 @@ bun install && bun run dev
 | Geist Mono Highlight Lab | [Geist Mono Highlight, @shuding](https://x.com/shuding/status/2135014212271550877) | https://github.com/AseemWangoo/x-bookmark-demos/pull/29 |
 | INTELLECT-4 RLM Studio | [INTELLECT-4, @PrimeIntellect](https://x.com/PrimeIntellect/status/2135767386313920833) | https://github.com/AseemWangoo/x-bookmark-demos/pull/30 |
 | Bloodwright Agent Diff | [Bloodwright, @raihankhan_rk](https://x.com/raihankhan_rk/status/2137284999456116914) | https://github.com/AseemWangoo/x-bookmark-demos/pull/31 |
+| Bleed Agent Canvas | [Bleed, @ryanvogel](https://x.com/ryanvogel/status/2137917281040560405) | https://github.com/AseemWangoo/x-bookmark-demos/pull/32 |
