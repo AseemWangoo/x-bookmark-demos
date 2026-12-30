@@ -162,6 +162,26 @@
   gap: 8px;
 }
 .log-scroll { height: 560px; border: 1px solid var(--border); border-radius: 10px; }
+/* Radix wraps viewport children in a display:table div that grows to the widest
+   unwrapped line (long JSON summaries, <pre> arguments), which pushed the log
+   wider than its pane and clipped it. Keep the log within the pane width. */
+.log-scroll [data-slot="scroll-area-viewport"] > div {
+  display: block !important;
+  min-width: 0 !important;
+  max-width: 100%;
+}
+.log-item,
+.log-item > div {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.log-item pre {
+  max-width: 100%;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .log-item {
   border-bottom: 1px solid var(--border);
   padding: 8px 10px;

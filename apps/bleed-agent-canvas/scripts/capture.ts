@@ -117,6 +117,41 @@ async function waitForSelector(
   throw new Error(`${selector} did not appear`);
 }
 
+/** Wait until the sandboxed preview iframe has painted the exported design (light text pixels). */
+async function waitForPreviewPaint(page: Page): Promise<void> {
+  const deadline = Date.now() + 10_000;
+  while (Date.now() < deadline) {
+    const frame = page.locator(".preview-frame");
+    if (await frame.count()) {
+      const png = await frame.screenshot();
+      if ((await lightShare(png)) > 0.02) return;
+    }
+    await page.waitForTimeout(50);
+  }
+  throw new Error("HTML export preview did not paint.");
+}
+
+async function lightShare(png: Uint8Array): Promise<number> {
+  const input = join(tmpdir(), `bleed-preview-${crypto.randomUUID()}.png`);
+  const sample = `${input}.rgb`;
+  await Bun.write(input, png);
+  const proc = Bun.spawn(
+    ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", input, "-vf", "scale=120:110", "-f", "rawvideo", "-pix_fmt", "rgb24", sample],
+    { stdout: "pipe", stderr: "pipe" },
+  );
+  const code = await proc.exited;
+  if (code !== 0) throw new Error("preview decode failed");
+  const pixels = new Uint8Array(await Bun.file(sample).arrayBuffer());
+  await rm(input, { force: true });
+  await rm(sample, { force: true });
+  let light = 0;
+  const count = Math.floor(pixels.length / 3);
+  for (let index = 0; index < pixels.length; index += 3) {
+    if ((pixels[index] ?? 0) > 180 && (pixels[index + 1] ?? 0) > 180 && (pixels[index + 2] ?? 0) > 180) light += 1;
+  }
+  return count ? light / count : 0;
+}
+
 async function runFlow(page: Page, pause: boolean, sink?: FrameSink): Promise<void> {
   await page.goto("http://127.0.0.1:5173", { waitUntil: "networkidle" });
   await page.getByRole("heading", { name: "Bleed Agent Canvas" }).waitFor();
@@ -132,12 +167,14 @@ async function runFlow(page: Page, pause: boolean, sink?: FrameSink): Promise<vo
   await waitForSelector(page, "[data-status='idle']", 30_000, sink);
   await page.locator("[data-pane='render'] img[alt='Bleed render']").waitFor();
   await page.locator("iframe[title='Bleed standalone HTML export']").waitFor();
+  await waitForPreviewPaint(page);
   await hold(page, sink, pause ? 900 : 0);
   await page.getByRole("tab", { name: "HTML" }).click();
   await hold(page, sink, pause ? 700 : 0);
   await page.getByRole("tab", { name: "React" }).click();
   await hold(page, sink, pause ? 700 : 0);
   await page.getByRole("tab", { name: "Preview" }).click();
+  await waitForPreviewPaint(page);
   await hold(page, sink, pause ? 800 : 0);
 }
 

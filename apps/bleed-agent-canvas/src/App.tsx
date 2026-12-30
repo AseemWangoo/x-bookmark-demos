@@ -266,7 +266,7 @@ export default function App() {
                 <TabsTrigger value="html">HTML</TabsTrigger>
                 <TabsTrigger value="react">React</TabsTrigger>
               </TabsList>
-              <TabsContent value="preview">
+              <TabsContent value="preview" forceMount className="data-[state=inactive]:hidden">
                 <div className="preview-frame" ref={previewRef}>
                   {standaloneHtml ? (
                     <iframe
