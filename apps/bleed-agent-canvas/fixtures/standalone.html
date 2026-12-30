@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Page 1</title>
+  <style>
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; font-family: Inter, system-ui, sans-serif; }
+.landing-coffee-pricing {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 28px;
+  padding: 48px;
+  width: 1200px;
+  height: 800px;
+  background-color: #1c1410;
+  overflow: hidden;
+}
+.kicker {
+  flex-shrink: 0;
+  font-family: "Inter", sans-serif;
+  font-size: 14px;
+  font-weight: 600;
+  color: #d6b48a;
+  margin: 0;
+}
+.title {
+  flex-shrink: 0;
+  font-family: "Inter", sans-serif;
+  font-size: 48px;
+  font-weight: 700;
+  color: #f6efe6;
+  margin: 0;
+}
+.subtitle {
+  flex-shrink: 0;
+  font-family: "Inter", sans-serif;
+  font-size: 18px;
+  color: #cbbba8;
+  margin: 0;
+}
+.plans {
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  gap: 20px;
+  width: 100%;
+  align-self: stretch;
+  flex-shrink: 0;
+  background-color: #1c1410;
+  overflow: hidden;
+}
+.starter {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 24px;
+  flex: 1 1 0%;
+  min-width: 0;
+  background-color: #2a211b;
+  border-radius: 16px;
+  overflow: hidden;
+}
+.starter-label {
+  flex-shrink: 0;
+  font-family: "Inter", sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  color: #d6b48a;
+  margin: 0;
+}
+.starter-name {
+  flex-shrink: 0;
+  font-family: "Inter", sans-serif;
+  font-size: 28px;
+  font-weight: 700;
+  color: #f6efe6;
+  margin: 0;
+}
+.starter-price {
+  flex-shrink: 0;
+  font-family: "Inter", sans-serif;
+  font-size: 36px;
+  font-weight: 700;
+  color: #f6efe6;
+  margin: 0;
+}
+.starter-detail {
+  flex-shrink: 0;
+  font-family: "Inter", sans-serif;
+  font-size: 16px;
+  color: #cbbba8;
+  margin: 0;
+}
+.house {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 24px;
+  flex: 1 1 0%;
+  min-width: 0;
+  background-color: #f6efe6;
+  border-radius: 16px;
+  overflow: hidden;
+}
+.house-label {
+  flex-shrink: 0;
+  font-family: "Inter", sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  color: #8a5a32;
+  margin: 0;
+}
+.house-name {
+  flex-shrink: 0;
+  font-family: "Inter", sans-serif;
+  font-size: 28px;
+  font-weight: 700;
+  color: #1c1410;
+  margin: 0;
+}
+.house-price {
+  flex-shrink: 0;
+  font-family: "Inter", sans-serif;
+  font-size: 36px;
+  font-weight: 700;
+  color: #1c1410;
+  margin: 0;
+}
+.house-detail {
+  flex-shrink: 0;
+  font-family: "Inter", sans-serif;
+  font-size: 16px;
+  color: #5c4636;
+  margin: 0;
+}
+.studio {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 24px;
+  flex: 1 1 0%;
+  min-width: 0;
+  background-color: #2a211b;
+  border-radius: 16px;
+  overflow: hidden;
+}
+.studio-label {
+  flex-shrink: 0;
+  font-family: "Inter", sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  color: #d6b48a;
+  margin: 0;
+}
+.studio-name {
+  flex-shrink: 0;
+  font-family: "Inter", sans-serif;
+  font-size: 28px;
+  font-weight: 700;
+  color: #f6efe6;
+  margin: 0;
+}
+.studio-price {
+  flex-shrink: 0;
+  font-family: "Inter", sans-serif;
+  font-size: 36px;
+  font-weight: 700;
+  color: #f6efe6;
+  margin: 0;
+}
+.studio-detail {
+  flex-shrink: 0;
+  font-family: "Inter", sans-serif;
+  font-size: 16px;
+  color: #cbbba8;
+  margin: 0;
+}
+  </style>
+</head>
+<body>
+  <div class="landing-coffee-pricing">
+    <p class="kicker">ROAST CLUB</p>
+    <h1 class="title">Coffee, on a schedule.</h1>
+    <p class="subtitle">Three plans. Fresh bags every two weeks. Cancel whenever.</p>
+    <div class="plans">
+      <div class="starter">
+        <p class="starter-label">PLAN</p>
+        <h2 class="starter-name">Starter</h2>
+        <h1 class="starter-price">$14</h1>
+        <p class="starter-detail">One 12 oz bag</p>
+      </div>
+      <div class="house">
+        <p class="house-label">MOST POPULAR</p>
+        <h2 class="house-name">House</h2>
+        <h1 class="house-price">$24</h1>
+        <p class="house-detail">Two 12 oz bags</p>
+      </div>
+      <div class="studio">
+        <p class="studio-label">PLAN</p>
+        <h2 class="studio-name">Studio</h2>
+        <h1 class="studio-price">$38</h1>
+        <p class="studio-detail">Four 12 oz bags</p>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

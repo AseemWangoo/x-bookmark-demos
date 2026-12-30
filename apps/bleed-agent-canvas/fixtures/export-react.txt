@@ -1,0 +1,29 @@
+export function LandingCoffeePricing() {
+  return (
+    <div className="flex flex-col items-stretch gap-7 p-12 w-[1200px] h-[800px] bg-[#1c1410] overflow-hidden">
+      <p className="text-sm font-semibold text-[#d6b48a]">ROAST CLUB</p>
+      <h1 className="text-[48px] font-bold text-[#f6efe6]">Coffee, on a schedule.</h1>
+      <p className="text-lg text-[#cbbba8]">Three plans. Fresh bags every two weeks. Cancel whenever.</p>
+      <div className="flex items-stretch gap-5 w-full bg-[#1c1410] overflow-hidden">
+        <div className="flex flex-col gap-3 p-6 flex-1 rounded-2xl bg-[#2a211b] overflow-hidden">
+          <p className="text-xs font-semibold text-[#d6b48a]">PLAN</p>
+          <h2 className="text-[28px] font-bold text-[#f6efe6]">Starter</h2>
+          <h1 className="text-4xl font-bold text-[#f6efe6]">$14</h1>
+          <p className="text-base text-[#cbbba8]">One 12 oz bag</p>
+        </div>
+        <div className="flex flex-col gap-3 p-6 flex-1 rounded-2xl bg-[#f6efe6] overflow-hidden">
+          <p className="text-xs font-semibold text-[#8a5a32]">MOST POPULAR</p>
+          <h2 className="text-[28px] font-bold text-[#1c1410]">House</h2>
+          <h1 className="text-4xl font-bold text-[#1c1410]">$24</h1>
+          <p className="text-base text-[#5c4636]">Two 12 oz bags</p>
+        </div>
+        <div className="flex flex-col gap-3 p-6 flex-1 rounded-2xl bg-[#2a211b] overflow-hidden">
+          <p className="text-xs font-semibold text-[#d6b48a]">PLAN</p>
+          <h2 className="text-[28px] font-bold text-[#f6efe6]">Studio</h2>
+          <h1 className="text-4xl font-bold text-[#f6efe6]">$38</h1>
+          <p className="text-base text-[#cbbba8]">Four 12 oz bags</p>
+        </div>
+      </div>
+    </div>
+  );
+}
