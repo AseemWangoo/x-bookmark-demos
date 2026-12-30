@@ -13,13 +13,6 @@
       "url": "https://x.com/deepseek_ai/status/2121247896918253875",
       "source": "trending",
       "date": "2026-11-16"
-    },
-    {
-      "id": "bleed",
-      "title": "Bleed (R44VC0RP/bleed: free MIT browser design tool — layout, photo editing, live shaders, code export to HTML/React, opens .fig/.psd, agents edit over MCP)",
-      "url": "https://x.com/ryanvogel/status/2137917281040560405",
-      "source": "trending",
-      "date": "2026-12-30"
     }
   ],
   "approved": [
@@ -292,6 +285,15 @@
       "date": "2026-12-28",
       "approved": "2026-12-28",
       "slug": "bloodwright-agent-diff"
+    },
+    {
+      "id": "bleed",
+      "title": "Bleed (R44VC0RP/bleed: free MIT browser design tool — layout, photo editing, live shaders, code export to HTML/React, opens .fig/.psd, agents edit over MCP)",
+      "url": "https://x.com/ryanvogel/status/2137917281040560405",
+      "source": "trending",
+      "date": "2026-12-30",
+      "approved": "2026-12-30",
+      "slug": "bleed-agent-canvas"
     }
   ],
   "skipped": []
