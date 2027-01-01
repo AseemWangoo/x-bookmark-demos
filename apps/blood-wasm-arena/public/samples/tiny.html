@@ -1,0 +1,20 @@
+<!doctype html>
+<html>
+  <head>
+    <title>Tiny fixture</title>
+    <style>body { color: red; }</style>
+    <script>const hidden = "script words stay out";</script>
+  </head>
+  <body>
+    <!-- comment words stay out -->
+    <h1>Hello WASM</h1>
+    <p>Fish &amp; chips, 5 &lt; 6, caf&eacute; stays as text except named ones.</p>
+    <p>Numeric: &#65;&#x42; and invalid &unknown; keep the amp.</p>
+    <p>
+      <a href="https://example.com/?q=a&amp;b=1">double</a>
+      <a href='https://example.com/single'>single</a>
+      <a href=https://example.com/bare>bare</a>
+    </p>
+    <p>Unicode: café 東京</p>
+  </body>
+</html>
