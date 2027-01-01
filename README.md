@@ -44,4 +44,4 @@ bun install && bun run dev
 | INTELLECT-4 RLM Studio | [INTELLECT-4, @PrimeIntellect](https://x.com/PrimeIntellect/status/2135767386313920833) | https://github.com/AseemWangoo/x-bookmark-demos/pull/30 |
 | Bloodwright Agent Diff | [Bloodwright, @raihankhan_rk](https://x.com/raihankhan_rk/status/2137284999456116914) | https://github.com/AseemWangoo/x-bookmark-demos/pull/31 |
 | Bleed Agent Canvas | [Bleed, @ryanvogel](https://x.com/ryanvogel/status/2137917281040560405) | https://github.com/AseemWangoo/x-bookmark-demos/pull/32 |
-| Blood WASM Arena | [switchblade / Blood, @kitlangton](https://x.com/kitlangton/status/2137776063476601055) | |
+| Blood WASM Arena | [switchblade / Blood, @kitlangton](https://x.com/kitlangton/status/2137776063476601055) | https://github.com/AseemWangoo/x-bookmark-demos/pull/33 |
